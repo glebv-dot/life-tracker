@@ -236,6 +236,16 @@ textarea.inp{resize:none;line-height:1.6}
 .p-date-badge.has-date{color:var(--accent-d);border-color:var(--accent-mid);background:var(--accent-dim)}
 .p-tags{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding-left:72px;margin-top:-2px;cursor:pointer}
 .p-tagchip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;line-height:1.2;padding:2px 7px;border-radius:var(--radius-pill);border:1px solid var(--tag-color,var(--border2));background:color-mix(in srgb,var(--tag-color,var(--accent)) 12%,var(--bg1));color:var(--text2)}
+.p-habit,.h-links{flex:1 1 100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.p-habit{padding-left:72px}
+.habit-link{all:unset;box-sizing:border-box;max-width:100%;cursor:pointer;font-size:11px;font-weight:600;line-height:1.35;color:var(--accent-d);background:var(--accent-dim);border:1px solid var(--accent-mid);border-radius:var(--radius-sm);padding:4px 9px;overflow-wrap:break-word}
+.habit-link:hover{border-color:var(--accent-d)}
+.habit-link:focus-visible{outline:2px solid var(--accent-d)}
+.node-habit{display:none;flex-direction:column;align-items:flex-start;gap:6px;padding:2px 12px 10px 40px}
+.node-habit.open{display:flex}
+.habit-select{font-size:14px;padding:8px 12px;max-width:320px}
+.habit-hint{font-size:11px;color:var(--text2);line-height:1.4}
+.hab-row.flash{animation:rowflash 1.2s ease-out}
 .node-tags{display:none;padding:2px 12px 10px 40px;flex-direction:column;gap:6px}
 .node-tags.open{display:flex}
 .add-inline{display:none;gap:6px;padding:6px 10px;align-items:center}
@@ -257,7 +267,10 @@ textarea.inp{resize:none;line-height:1.6}
   .p-acts{width:100%;padding-left:38px;justify-content:flex-end}
   .p-kids{padding-left:12px;margin-left:6px}
   .p-tags{padding-left:62px}
-  .node-tags{padding-left:20px}
+  .node-tags,.node-habit{padding-left:20px}
+  .p-habit{padding-left:62px}
+  .p-acts{flex-wrap:wrap;padding-left:0}
+  .p-acts .btn-xs,.p-acts .date-toggle{min-width:30px;padding:6px 6px}
   .p-name{flex-basis:110px;min-width:min(100px,100%)}
 }
 
@@ -739,6 +752,7 @@ let fwEditingId=null;
 // UI state — not persisted (collapses reset on refresh, intentional)
 let ganttCollapsed=!!LS('lt2_gantt_collapsed');
 let nodeTagState={};
+let nodeHabitState={};
 let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
@@ -1456,6 +1470,58 @@ function nodeTagPicker(node){
     return`<div class="tag-group">${head}${v.tags.map(t=>`<button class="goal-tag${(node.tagIds||[]).includes(t.id)?' on':''}" style="--tag-color:${t.color}" onclick="toggleNodeTag('${node.id}','${t.id}')"><span class="goal-tag-dot"></span>${esc(t.name)}</button>`).join('')}</div>`;
   }).join('');
 }
+// ── STEP ↔ HABIT LINKS ──
+function habitLinks(hid){
+  const out=[];
+  goals.forEach(g=>{const walk=(arr,anc)=>arr.forEach(n=>{if(n.habitId===hid)out.push({g,n,anc});walk(n.children||[],[n,...anc]);});walk(g.children||[],[]);});
+  return out;
+}
+// A step with its own dates uses them (a missing start = the day it was linked); an undated step inherits from its parents, then the goal
+function linkWindow(l){
+  const own=!!(l.n.startDate||l.n.deadline),chain=[l.n,...l.anc,l.g];
+  const s=own?l.n.startDate:(chain.find(x=>x.startDate)||{}).startDate;
+  const e=(chain.find(x=>x.deadline)||{}).deadline||'';
+  const start=s||l.n.habitSince||TODAY;
+  if(!e)return{start,end:'',days:0};
+  const days=Math.round((parseDt(e)-parseDt(start))/86400000)+1;
+  return{start,end:e,days:days>0?Math.min(days,3650):0};
+}
+function habitAutoGoal(hid){return habitLinks(hid).map(l=>({l,w:linkWindow(l)})).filter(x=>x.w.days).sort((a,b)=>b.w.days-a.w.days)[0]||null;}
+function effectiveHabitGoal(h){const a=habitAutoGoal(h.id);return a?a.w.days:(h.streakGoal||0);}
+function unlinkHabit(hid){const walk=arr=>arr.forEach(n=>{if(n.habitId===hid){delete n.habitId;delete n.habitSince;}walk(n.children||[]);});goals.forEach(g=>walk(g.children||[]));}
+function toggleNodeHabitPicker(id){nodeHabitState[id]=!nodeHabitState[id];renderGoalContent();}
+function linkNodeHabit(nid,val){
+  const n=findNode(nid,goals);if(!n)return;
+  if(val==='__new'){
+    let h=habits.find(x=>x.name.trim().toLowerCase()===n.name.trim().toLowerCase());
+    if(!h){h={id:uid(),name:n.name.trim().slice(0,200),color:'var(--accent)',done:false,created:TODAY};habits.push(h);showNotify('HABIT CREATED');}
+    val=h.id;
+  }
+  if(val){if(n.habitId!==val)n.habitSince=TODAY;n.habitId=val;}else{delete n.habitId;delete n.habitSince;}
+  saveAll();renderGoalContent();
+}
+function openHabit(hid){
+  habitViewDate=TODAY;switchTab('habits');
+  const row=document.querySelector('.hab-row[data-hid="'+hid+'"]');if(!row)return;
+  row.scrollIntoView({behavior:'smooth',block:'center'});row.classList.add('flash');setTimeout(()=>row.classList.remove('flash'),1400);
+}
+function nodeHabit(node){return node.habitId?habits.find(h=>h.id===node.habitId)||null:null;}
+function nodeHabitChip(node){
+  const h=nodeHabit(node);if(!h)return'';
+  const g=effectiveHabitGoal(h);
+  return`<div class="p-habit"><button class="habit-link" onclick="openHabit('${h.id}')" title="Open in Habits">↻ ${esc(h.name)} · ${getHabitStreak(h.id)}${g?'/'+g:''}D ↗</button></div>`;
+}
+function nodeHabitPicker(node){
+  const h=nodeHabit(node);
+  const opts=`<option value="">No habit</option>${habits.map(x=>`<option value="${x.id}"${h&&h.id===x.id?' selected':''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ New habit from this step</option>`;
+  let info='<div class="habit-hint">Pick a habit if this step needs repeated behaviour.</div>';
+  if(h){
+    const l=habitLinks(h.id).find(x=>x.n.id===node.id),w=l?linkWindow(l):null;
+    info=(w&&w.days?`<div class="habit-hint">This step: ${w.days} days (${isoToDMY(w.start)} → ${isoToDMY(w.end)}). The habit goal follows these dates.</div>`:'<div class="habit-hint">Set a deadline (◷) and the habit gets its goal automatically.</div>')
+      +`<button class="habit-link" onclick="openHabit('${h.id}')">Open “${esc(h.name)}” in Habits ↗</button>`;
+  }
+  return`<select class="inp habit-select" aria-label="Habit for ${esc(node.name)}" onchange="linkNodeHabit('${node.id}',this.value)">${opts}</select>${info}`;
+}
 function renderPNode(node,depth){
   const sel=activeStepId===node.id;const hasC=node.children.length>0;
   const t=timers[node.id];const totalSp=(t?t.done:0)+countChildSp(node);
@@ -1466,6 +1532,7 @@ function renderPNode(node,depth){
   const deadlineBadge=hasDeadline?`<span class="p-date-badge has-date" style="${isOverdue?'color:#ff4444;border-color:#ff444488':''}">${isOverdue?'⚠ ':''}${fmtShort(node.deadline)}</span>`:'';
   const dOpen=nodeDateState[node.id]||false;
   const tOpen=nodeTagState[node.id]||false;const chips=nodeTagChips(node);
+  const hOpen=nodeHabitState[node.id]||false;const habitChip=nodeHabitChip(node);
 
   return`<div class="p-node" data-node-id="${node.id}">
     <div class="p-row${sel?' sel':''}">
@@ -1479,9 +1546,11 @@ function renderPNode(node,depth){
       ${hasC?`<button class="btn btn-ghost btn-xs" onclick="toggleCollapse('${node.id}')" style="font-size:11px">${node.collapsed?'▸':'▾'}</button>`:''}
       <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent)':'var(--text3)'}">DF</button>
       <button class="btn btn-ghost btn-xs" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}" style="color:${chips||tOpen?'var(--accent)':'var(--text3)'}">#</button>
+      <button class="btn btn-ghost btn-xs" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}" aria-expanded="${hOpen}" style="color:${habitChip||hOpen?'var(--accent-d)':'var(--text3)'}">↻</button>
       <button class="btn btn-ghost btn-xs" onclick="showInline('${node.id}')">+</button>
       <button class="btn btn-danger btn-xs" onclick="removeNode('${node.id}')">×</button>
-    </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}</div>
+    </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}${habitChip}</div>
+    <div class="node-habit${hOpen?' open':''}">${hOpen?nodeHabitPicker(node):''}</div>
     <div class="node-tags${tOpen?' open':''}">${tOpen?nodeTagPicker(node):''}</div>
     <div class="node-dates${dOpen?' open':''}" id="nd-${node.id}">
       <div class="date-row">
@@ -1793,10 +1862,10 @@ function toggleHabit(i){
   if(habitViewDate===TODAY)habits[i].done=!cur;
   LSS('lt2_hlog',log);
   saveAll();
-  if(!cur&&habitViewDate===TODAY){awardXP(5,'HABIT');const g=habits[i].streakGoal;if(g&&getHabitStreak(habits[i].id)===g)showNotify('STREAK GOAL REACHED · '+g+(g===1?' DAY':' DAYS'),3000);}
+  if(!cur&&habitViewDate===TODAY){awardXP(5,'HABIT');const g=effectiveHabitGoal(habits[i]);if(g&&getHabitStreak(habits[i].id)===g)showNotify('STREAK GOAL REACHED · '+g+(g===1?' DAY':' DAYS'),3000);}
   renderHabits();renderHeatmap();renderCompound();renderXPBar();
 }
-function removeHabit(i){habits.splice(i,1);saveAll();renderHabits();renderHeatmap();renderCompound();}
+function removeHabit(i){unlinkHabit(habits[i].id);habits.splice(i,1);saveAll();renderHabits();renderHeatmap();renderCompound();}
 function addHabit(){const inp=document.getElementById('h-input');const name=inp.value.trim();if(!name)return;habits.push({id:uid(),name,color:'var(--accent)',done:false,created:TODAY});inp.value='';saveAll();renderHabits();renderHeatmap();renderCompound();}
 
 function renderHabits(){
@@ -1815,15 +1884,17 @@ function renderHabits(){
   if(nextBtn)nextBtn.style.opacity=isToday?'0.2':'1';
   const list=document.getElementById('habit-list');
   if(!habits.length){list.innerHTML=`<div class="empty-state" style="padding:20px 0">No habits yet</div>`;return;}
-  list.innerHTML=habits.map((h,i)=>{const isDone=!!(dayLog[h.id]);const st=getHabitStreak(h.id),goal=h.streakGoal||0,reached=goal>0&&st>=goal;const pct=goal?Math.min(100,Math.round(st/goal*100)):0;return`<div class="hab-row">
+  list.innerHTML=habits.map((h,i)=>{const isDone=!!(dayLog[h.id]);const st=getHabitStreak(h.id),auto=habitAutoGoal(h.id),goal=auto?auto.w.days:(h.streakGoal||0),links=habitLinks(h.id),reached=goal>0&&st>=goal;const pct=goal?Math.min(100,Math.round(st/goal*100)):0;return`<div class="hab-row" data-hid="${h.id}">
     <div class="h-ck" onclick="toggleHabit(${i})" style="${isDone?'background:var(--accent);border-color:var(--accent)':'border-color:var(--border2)'}">
       ${isDone?`<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M1.5 6l3.5 3.5 6-6" stroke="white" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`:''}
     </div>
     <span class="h-name${isDone?' done':''}" title="Double-click to rename" onclick="tapItem('habit','${h.id}',event,()=>{})">${esc(h.name)}</span>
     <span class="h-streak">${st}D</span>
-    <button class="h-goal${goal?' set':''}${reached?' done':''}" onclick="startInlineEdit('habitGoal','${h.id}',this)" title="Streak goal in days — click to ${goal?'change or clear':'set'}">${goal?(reached?'✓ ':'')+'goal '+goal+'D':'+ goal'}</button>
+    ${auto?`<button class="h-goal set${reached?' done':''}" onclick="openGoalNode('${auto.l.g.id}','${auto.l.n.id}')" title="Set automatically from the linked step's dates — click to open the step">${reached?'✓ ':''}goal ${goal}D · auto</button>`
+      :`<button class="h-goal${goal?' set':''}${reached?' done':''}" onclick="startInlineEdit('habitGoal','${h.id}',this)" title="Streak goal in days — click to ${goal?'change or clear':'set'}">${goal?(reached?'✓ ':'')+'goal '+goal+'D':'+ goal'}</button>`}
     <button class="btn btn-danger btn-xs" onclick="removeHabit(${i})">×</button>
     ${goal?`<div class="h-goalbar" title="${st} of ${goal} days"><div class="${reached?'done':''}" style="width:${pct}%"></div></div>`:''}
+    ${links.length?`<div class="h-links">${links.map(l=>{const w=linkWindow(l);return`<button class="habit-link" onclick="openGoalNode('${l.g.id}','${l.n.id}')" title="Open step">${esc(l.g.name)} › ${esc(l.n.name)} · ${w.days?isoToDMY(w.start)+' → '+isoToDMY(w.end):'no deadline yet'} ↗</button>`;}).join('')}</div>`:''}
   </div>`;}).join('');
 }
 
