@@ -243,6 +243,7 @@ textarea.inp{resize:none;line-height:1.6}
 .habit-link:focus-visible{outline:2px solid var(--accent-d)}
 .node-habit{display:none;flex-direction:column;align-items:flex-start;gap:6px;padding:2px 12px 10px 40px}
 .node-habit.open{display:flex}
+.share-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--text)}
 .habit-select{font-size:14px;padding:8px 12px;max-width:320px}
 .habit-hint{font-size:11px;color:var(--text2);line-height:1.4}
 .hab-row.flash{animation:rowflash 1.2s ease-out}
@@ -266,11 +267,12 @@ textarea.inp{resize:none;line-height:1.6}
   .p-row{gap:7px;padding:10px 8px}
   .p-acts{width:100%;padding-left:38px;justify-content:flex-end}
   .p-kids{padding-left:12px;margin-left:6px}
+  .share-word{display:none}
   .p-tags{padding-left:62px}
   .node-tags,.node-habit{padding-left:20px}
   .p-habit{padding-left:62px}
-  .p-acts{flex-wrap:wrap;padding-left:0}
-  .p-acts .btn-xs,.p-acts .date-toggle{min-width:30px;padding:6px 6px}
+  .p-acts{flex-wrap:wrap;padding-left:0;gap:1px}
+  .p-acts .btn-xs,.p-acts .date-toggle{min-width:28px;padding:6px 2px}
   .p-name{flex-basis:110px;min-width:min(100px,100%)}
 }
 
@@ -747,7 +749,7 @@ let TODAY=fmtDate();
 const fmtShort=s=>{if(!s)return'';const d=new Date(s+'T12:00:00');return d.toLocaleDateString('en',{month:'short',day:'numeric'});};
 const parseDt=s=>s?new Date(s+'T12:00:00'):null;
 
-let goals=LS('lt2_goals')||[];
+let goals=unpackGoals(LS('lt2_goals')||[]);
 let goalTags=LS('lt2_goal_tags')||[];
 let goalTagGroups=LS('lt2_goal_tag_groups')||[];
 let goalSort=LS('lt2_goal_sort')||'manual';
@@ -788,11 +790,11 @@ function revokePin(key){
   addPinEntry(e.pin,-1,'revoke','Taken back: '+e.label,{key});savePins();
 }
 function syncMilestonePins(nodeId){
-  const g=goals.find(x=>findNode(nodeId,x.children));if(!g)return;
-  const n=g.children.find(c=>c.id===nodeId);   // only first-level steps are milestones
+  const within=goalsWith(nodeId);if(!within.length)return;
+  const n=within.map(g=>g.children.find(c=>c.id===nodeId)).find(Boolean);   // only first-level steps are milestones
   if(n){if(n.done)earnPin('green','milestone',n.name,'ms:'+n.id);else revokePin('ms:'+n.id);}
   // Gold needs the whole goal finished: every step and sub-step at every depth
-  if(countDone(g.children)===countNodes(g.children))earnPin('gold','goal',g.name,'gold:'+g.id);else revokePin('gold:'+g.id);
+  within.forEach(g=>{if(countDone(g.children)===countNodes(g.children))earnPin('gold','goal',g.name,'gold:'+g.id);else revokePin('gold:'+g.id);});
 }
 function habitRunStart(hid){
   const st=getHabitStreak(hid);if(!st)return null;
@@ -860,22 +862,14 @@ let fwEditingId=null;
 let ganttCollapsed=!!LS('lt2_gantt_collapsed');
 let nodeTagState={};
 let nodeHabitState={};
+let nodeShareState={};
 let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
 
-function saveAll(){LSS('lt2_goals',goals);LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();}
+function saveAll(){syncLinkedGoalDone();LSS('lt2_goals',packGoals(goals));LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();}
 
-function toggleNodeDates(id){
-  nodeDateState[id]=!nodeDateState[id];
-  // Toggle DOM class directly without full re-render for snappiness
-  const el=document.getElementById('nd-'+id);
-  const btn=el&&el.previousElementSibling&&el.previousElementSibling.querySelector('.date-toggle');
-  if(el)el.classList.toggle('open',nodeDateState[id]);
-  // Find the toggle btn in the p-acts div
-  const allToggles=document.querySelectorAll('.p-node .date-toggle');
-  allToggles.forEach(b=>{if(b.getAttribute('onclick')===`toggleNodeDates('${id}')`)b.classList.toggle('open',nodeDateState[id]);});
-}
+function toggleNodeDates(id){nodeDateState[id]=!nodeDateState[id];renderGoalContent();}
 function toggleGoalDates(id){
   goalDateState[id]=!goalDateState[id];
   const el=document.getElementById('gd-'+id);
@@ -1241,11 +1235,82 @@ function fwRenderList(){
 }
 
 // ── GOALS ──────────────────────────────────────
+// ── SHARED SUB-GOALS ── one object that sits under several goals
+function walkNodes(arr,fn,depth){(arr||[]).forEach(n=>{fn(n,depth||0);walkNodes(n.children,fn,(depth||0)+1);});}
+function packGoals(list){
+  const stored=new Set(list.map(g=>g.id));   // goals are stored as their own rows; a step keeps its content at its first occurrence
+  const pack=arr=>(arr||[]).map(n=>{
+    if(n.ref)return n;
+    if(stored.has(n.id))return{ref:n.id,id:'ref-'+n.id,name:n.name,done:n.done,children:[]};
+    stored.add(n.id);return{...n,children:pack(n.children)};
+  });
+  return list.map(g=>({...g,children:pack(g.children)}));
+}
+function unpackGoals(list){
+  const full=new Map();list.forEach(g=>{full.set(g.id,g);walkNodes(g.children,n=>{if(!n.ref)full.set(n.id,n);});});
+  const link=arr=>{for(let i=0;i<arr.length;i++){const n=arr[i];if(n.ref){if(full.has(n.ref))arr[i]=full.get(n.ref);}else{n.children=n.children||[];link(n.children);}}};
+  list.forEach(g=>{g.children=g.children||[];link(g.children);});
+  return list;
+}
+function goalsWith(id){return goals.filter(g=>findNode(id,g.children));}
+// every distinct place (parent) an item sits under, with the goal it is reached through
+function placesOf(id){
+  const out=[],seen=new Set();
+  goals.forEach(g=>{const walk=parent=>(parent.children||[]).forEach(n=>{if(n.id===id&&!seen.has(parent.id)){seen.add(parent.id);out.push({parent,parentId:parent.id,goal:g});}walk(n);});walk(g);});
+  return out;
+}
+function placeLabel(p){return p.parentId===p.goal.id?p.goal.name:p.goal.name+' › '+p.parent.name;}
+function isWholeGoal(n){return goals.indexOf(n)!==-1;}
+// Any step or goal may sit anywhere, several times, except inside itself or under a parent that already holds it
+function shareTargets(node){
+  const inside=new Set([node.id]);walkNodes(node.children,c=>inside.add(c.id));
+  const out=[],seen=new Set();
+  goals.forEach(g=>{
+    const offer=(parent,depth)=>{
+      if(seen.has(parent.id))return;seen.add(parent.id);
+      if(inside.has(parent.id)||(parent.children||[]).includes(node))return;
+      out.push({v:'p:'+parent.id,goal:g,label:depth?'— '.repeat(depth)+'under '+parent.name.slice(0,60):'Top level'});
+    };
+    offer(g,0);walkNodes(g.children,(n,d)=>offer(n,d+1));
+  });
+  return out;
+}
+function toggleNodeSharePicker(key){nodeShareState[key]=!nodeShareState[key];renderGoalContent();}
+function shareNode(nid,value){
+  const node=findNode(nid,goals);if(!node||!value)return;
+  const t=shareTargets(node).find(x=>x.v===value);if(!t)return;
+  const parent=findNode(value.slice(2),goals);parent.children.push(node);if(!isWholeGoal(parent))parent.collapsed=false;
+  saveAll();renderGoalTabs();renderGoalContent();showNotify('ALSO IN '+t.goal.name.toUpperCase().slice(0,30));
+}
+function removeLink(nid,parentId){
+  const parent=findNode(parentId,goals);if(!parent)return false;
+  const i=parent.children.findIndex(c=>c.id===nid);if(i<0)return false;
+  parent.children.splice(i,1);saveAll();renderGoalTabs();renderGoalContent();return true;
+}
+function otherPlaces(node,hereParentId){return placesOf(node.id).filter(p=>p.parentId!==hereParentId);}
+function nodeShareChip(node,parentId){
+  const whole=isWholeGoal(node),others=otherPlaces(node,parentId);
+  if(!whole&&!others.length)return'';
+  const own=whole?`<button class="habit-link" onclick="openGoalNode('${node.id}')">⇄ Whole goal · open ↗</button>`:'';
+  return`<div class="p-habit">${own}${others.map(p=>`<button class="habit-link" onclick="openGoalNode('${p.goal.id}','${node.id}')" title="Open it there">⇄ Also in ${esc(placeLabel(p))} ↗</button>`).join('')}</div>`;
+}
+function nodeSharePicker(node,parentId){
+  const others=otherPlaces(node,parentId),targets=shareTargets(node);
+  const current=others.map(p=>`<div class="share-row"><span>${esc(placeLabel(p))}</span><button class="pin-btn trade" onclick="removeLink('${node.id}','${p.parentId}')">Remove from there</button></div>`).join('');
+  const groups=[...new Set(targets.map(t=>t.goal))].map(g=>`<optgroup label="${esc(g.name)}">${targets.filter(t=>t.goal===g).map(t=>`<option value="${t.v}">${esc(t.label==='Top level'?g.name+' (top level)':t.label)}</option>`).join('')}</optgroup>`).join('');
+  const add=targets.length?`<select class="inp habit-select" aria-label="Also include ${esc(node.name)} in" onchange="shareNode('${node.id}',this.value)"><option value="">Also include in…</option>${groups}</select>`:'<div class="habit-hint">There is nowhere else it can go.</div>';
+  return`${current}${add}<div class="habit-hint">It stays one item: ticking, renaming or adding sub-steps applies everywhere it appears.</div>`;
+}
+// A goal included as a step is done when all of its own steps are
+function syncLinkedGoalDone(){
+  const linked=goals.filter(g=>g.children.length&&placesOf(g.id).length);
+  for(let pass=0;pass<linked.length;pass++)linked.forEach(g=>{g.done=countDone(g.children)===countNodes(g.children);});
+}
 function findNode(id,arr){for(const n of arr){if(n.id===id)return n;const f=findNode(id,n.children);if(f)return f;}return null;}
-function countChildSp(node){let t=0;node.children.forEach(c=>{const tm=timers[c.id];if(tm)t+=tm.done;t+=countChildSp(c);});return t;}
+function countChildSp(node){return uniqueNodes(node.children).reduce((t,c)=>t+(timers[c.id]?timers[c.id].done:0),0);}
 function getFocusNodes(arr,out=[]){arr.forEach(n=>{if(n.inFocus&&!n.done)out.push(n);getFocusNodes(n.children,out);});return out;}
-function getAllFocusNodes(){const out=[];goals.forEach((g,gi)=>getFocusNodes(g.children).forEach(n=>out.push({n,gi})));return out;}
-function findNodeGoalIdx(id){for(let i=0;i<goals.length;i++){if(findNode(id,goals[i].children))return i;}return-1;}
+function getAllFocusNodes(){const out=[],at=new Map();goals.forEach((g,gi)=>getFocusNodes(g.children).forEach(n=>{if(!at.has(n.id)){at.set(n.id,out.length);out.push({n,gi});}else if(gi===activeGoalIdx)out[at.get(n.id)].gi=gi;}));return out;}
+function findNodeGoalIdx(id){if(goals[activeGoalIdx]&&findNode(id,goals[activeGoalIdx].children))return activeGoalIdx;for(let i=0;i<goals.length;i++){if(findNode(id,goals[i].children))return i;}return-1;}
 function expandPathTo(id){
   const walk=arr=>{for(const n of arr){if(n.id===id)return true;if(walk(n.children)){n.collapsed=false;return true;}}return false;};
   goals.forEach(g=>walk(g.children));
@@ -1379,7 +1444,7 @@ function startInlineEdit(kind,id,el){
   document.execCommand('selectAll',false,null);
 }
 function selectGoal(i){activeGoalIdx=i;renderGoalTabs();renderGoalContent();}
-function deleteGoal(i){if(!confirm('Delete this goal?'))return;goals.splice(i,1);if(activeGoalIdx>=goals.length)activeGoalIdx=Math.max(0,goals.length-1);saveAll();renderGoalTabs();renderGoalContent();}
+function deleteGoal(i){if(!confirm(placesOf(goals[i].id).length?'Delete this goal? It stays as a step wherever you included it.':'Delete this goal?'))return;goals.splice(i,1);if(activeGoalIdx>=goals.length)activeGoalIdx=Math.max(0,goals.length-1);saveAll();renderGoalTabs();renderGoalContent();}
 function setGoalSort(v){goalSort=v;saveAll();renderGoalTabs();}
 function setGoalTagFilter(v){goalTagFilter=v;saveAll();renderGoalTabs();renderGoalContent();}
 let tagsCollapsed=!!LS('lt2_tags_collapsed');
@@ -1498,17 +1563,24 @@ function scheduleDateRender(){
 document.addEventListener('focusout',e=>{if(_dateRenderPending&&e.target.classList&&e.target.classList.contains('datef-txt')){_dateRenderPending=false;scheduleDateRender();}});
 function saveNodeText(nid,field,val){const n=findNode(nid,goals);if(n){n[field]=val;saveAll();}}
 
-function addStep(pid){const inp=document.getElementById('ai-'+pid);if(!inp)return;const name=inp.value.trim();if(!name)return;const par=findNode(pid,goals);if(par)par.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';const el=document.getElementById('ail-'+pid);if(el)el.classList.remove('open');saveAll();renderGoalContent();}
+function addStep(pid,el){const box=el.closest('.add-inline'),inp=box.querySelector('input');const name=inp.value.trim();if(!name)return;const par=findNode(pid,goals);if(par)par.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';box.classList.remove('open');saveAll();renderGoalContent();}
 function addRootStep(gid){const inp=document.getElementById('root-inp-'+gid);if(!inp)return;const name=inp.value.trim();if(!name)return;const g=goals.find(x=>x.id===gid);if(g)g.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';saveAll();renderGoalContent();}
-function removeNode(id){function del(arr){for(let i=0;i<arr.length;i++){if(arr[i].id===id){arr.splice(i,1);return true;}if(del(arr[i].children))return true;}}del(goals);if(activeStepId===id)activeStepId=null;saveAll();renderGoalContent();}
-function toggleDone(id){const n=findNode(id,goals);if(!n)return;n.done=!n.done;if(n.done){const sc=countChildSp(n)+(timers[id]?timers[id].done:0);history.push({type:'goal',name:n.name,date:TODAY,id,sprintCount:sc});awardXP(100,'GOAL COMPLETE');}else{const idx=[...history].reverse().findIndex(h=>h.type==='goal'&&h.id===id);if(idx>=0)history.splice(history.length-1-idx,1);}saveAll();renderGoalContent();syncMilestonePins(id);}
+function removeNode(id,el){
+  const parentId=el?el.closest('.p-node').dataset.parentId:(findNodeLocation(id)||{}).parentId;
+  if(!parentId||!removeLink(id,parentId))return;
+  const still=placesOf(id);
+  if(!still.length&&!goals.some(g=>g.id===id)&&activeStepId===id){activeStepId=null;renderGoalContent();}
+  if(still.length)showNotify('REMOVED HERE · STILL IN '+still[0].goal.name.toUpperCase().slice(0,24));
+}
+function toggleDone(id){const n=findNode(id,goals);if(!n)return;if(isWholeGoal(n)&&n.children.length){showNotify('COMPLETES WHEN ALL ITS STEPS ARE DONE');return;}n.done=!n.done;if(n.done){const sc=countChildSp(n)+(timers[id]?timers[id].done:0);history.push({type:'goal',name:n.name,date:TODAY,id,sprintCount:sc});awardXP(100,'GOAL COMPLETE');}else{const idx=[...history].reverse().findIndex(h=>h.type==='goal'&&h.id===id);if(idx>=0)history.splice(history.length-1-idx,1);}saveAll();renderGoalContent();syncMilestonePins(id);goalsWith(id).forEach(g=>syncMilestonePins(g.id));}
 function toggleCollapse(id){const n=findNode(id,goals);if(n)n.collapsed=!n.collapsed;saveAll();renderGoalContent();}
 function toggleFocus(id){const n=findNode(id,goals);if(n)n.inFocus=!n.inFocus;saveAll();renderGoalContent();}
 function selectStep(id){activeStepId=id;if(!timers[id])timers[id]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};if(stopwatch.running)swMode=stopwatch.stepId===id;saveAll();renderGoalContent();}
-function showInline(id){const el=document.getElementById('ail-'+id);if(el){el.classList.add('open');const inp=document.getElementById('ai-'+id);if(inp)inp.focus();}}
-function hideInline(id){const el=document.getElementById('ail-'+id);if(el)el.classList.remove('open');}
+function showInline(btn){const box=btn.closest('.p-node').querySelector(':scope > .add-inline');if(box){box.classList.add('open');box.querySelector('input').focus();}}
+function hideInline(el){el.closest('.add-inline').classList.remove('open');}
 
-function findNodeLocation(id,arr=goals,parentId=null){
+function findNodeLocation(id,arr,parentId=null){
+  if(arr===undefined){const g=goals[activeGoalIdx];const hit=g&&findNodeLocation(id,g.children,g.id);if(hit)return hit;arr=goals;}
   for(let i=0;i<arr.length;i++){
     const n=arr[i];if(n.id===id)return{node:n,array:arr,index:i,parentId};
     const found=findNodeLocation(id,n.children||[],n.id);if(found)return found;
@@ -1517,22 +1589,30 @@ function findNodeLocation(id,arr=goals,parentId=null){
 }
 function nodeContains(root,id){return root.id===id||(root.children||[]).some(n=>nodeContains(n,id));}
 function clearNodeDropMarks(){document.querySelectorAll('.p-node.drag-before,.p-node.drag-after').forEach(el=>el.classList.remove('drag-before','drag-after'));}
-function moveNodeRelative(sourceId,targetId,after){
-  const source=findNodeLocation(sourceId),targetBefore=findNodeLocation(targetId);if(!source||!targetBefore||sourceId===targetId||nodeContains(source.node,targetId))return false;
-  const moved=source.array.splice(source.index,1)[0];const target=findNodeLocation(targetId);if(!target){source.array.splice(source.index,0,moved);return false;}
-  target.array.splice(target.index+(after?1:0),0,moved);saveAll();renderGoalContent();showNotify('SUBTASK ORDER UPDATED');return true;
+function moveNodeRelative(sourceId,targetId,after,sourceParent,targetParent){
+  const sp=sourceParent||(findNodeLocation(sourceId)||{}).parentId,tp=targetParent||(findNodeLocation(targetId)||{}).parentId;
+  const from=sp&&findNode(sp,goals),to=tp&&findNode(tp,goals);if(!from||!to||(sourceId===targetId&&sp===tp))return false;
+  const si=from.children.findIndex(c=>c.id===sourceId);if(si<0)return false;
+  const moved=from.children[si];
+  if(nodeContains(moved,tp))return false;                                  // never into itself
+  if(from!==to&&to.children.includes(moved)){showNotify('IT IS ALREADY THERE');return false;}
+  from.children.splice(si,1);
+  const ti=to.children.findIndex(c=>c.id===targetId);if(ti<0){from.children.splice(si,0,moved);return false;}
+  to.children.splice(ti+(after?1:0),0,moved);
+  saveAll();renderGoalContent();showNotify('SUBTASK ORDER UPDATED');return true;
 }
-function initNodeDrag(id,x,y){
-  const loc=findNodeLocation(id);if(!loc)return false;nodeDragState={id,targetId:null,after:false,active:false,startX:x,startY:y};return true;
+function initNodeDrag(id,x,y,handle){
+  const el=handle&&handle.closest('.p-node');if(!el||!findNode(id,goals))return false;
+  nodeDragState={id,el,parentId:el.dataset.parentId,targetId:null,targetParent:null,after:false,active:false,startX:x,startY:y};return true;
 }
 function beginMouseNodeDrag(event,id){
-  if(event.button!==0||!initNodeDrag(id,event.clientX,event.clientY))return;event.preventDefault();
+  if(event.button!==0||!initNodeDrag(id,event.clientX,event.clientY,event.currentTarget))return;event.preventDefault();
   document.addEventListener('mousemove',trackMouseNodeDrag);document.addEventListener('mouseup',finishMouseNodeDrag,{once:true});
 }
 function trackMouseNodeDrag(event){if(nodeDragState){event.preventDefault();trackNodeDragPoint(event.clientX,event.clientY);}}
 function finishMouseNodeDrag(event){document.removeEventListener('mousemove',trackMouseNodeDrag);finishNodeDragCore(event);}
 function beginTouchNodeDrag(event,id){
-  const touch=event.touches[0];if(!touch||!initNodeDrag(id,touch.clientX,touch.clientY))return;event.preventDefault();
+  const touch=event.touches[0];if(!touch||!initNodeDrag(id,touch.clientX,touch.clientY,event.currentTarget))return;event.preventDefault();
   document.addEventListener('touchmove',trackTouchNodeDrag,{passive:false});document.addEventListener('touchend',finishTouchNodeDrag,{once:true});document.addEventListener('touchcancel',cancelNodeDrag,{once:true});
 }
 function trackTouchNodeDrag(event){const touch=event.touches[0];if(nodeDragState&&touch){event.preventDefault();trackNodeDragPoint(touch.clientX,touch.clientY);}}
@@ -1540,23 +1620,25 @@ function finishTouchNodeDrag(event){document.removeEventListener('touchmove',tra
 function trackNodeDragPoint(x,y){
   if(!nodeDragState)return;const dx=x-nodeDragState.startX,dy=y-nodeDragState.startY;
   if(!nodeDragState.active&&Math.hypot(dx,dy)<6)return;
-  if(!nodeDragState.active){nodeDragState.active=true;document.querySelector(`.p-node[data-node-id="${nodeDragState.id}"]`)?.classList.add('dragging');}
-  const src=findNodeLocation(nodeDragState.id);if(!src)return;
+  if(!nodeDragState.active){nodeDragState.active=true;nodeDragState.el.classList.add('dragging');}
+  const src=findNode(nodeDragState.id,goals);if(!src)return;
   const targets=document.elementsFromPoint(x,y).map(el=>el.closest?.('.p-node')).filter((el,i,arr)=>el&&arr.indexOf(el)===i);
-  const target=targets.find(el=>el.dataset.nodeId!==nodeDragState.id&&!nodeContains(src.node,el.dataset.nodeId));clearNodeDropMarks();
-  if(target){const row=target.querySelector(':scope > .p-row')||target,r=row.getBoundingClientRect(),after=y>r.top+r.height/2;target.classList.add(after?'drag-after':'drag-before');nodeDragState.targetId=target.dataset.nodeId;nodeDragState.after=after;}
+  const target=targets.find(el=>el.dataset.nodeId!==nodeDragState.id&&!nodeContains(src,el.dataset.nodeId)&&!nodeContains(src,el.dataset.parentId));clearNodeDropMarks();
+  if(target){const row=target.querySelector(':scope > .p-row')||target,r=row.getBoundingClientRect(),after=y>r.top+r.height/2;target.classList.add(after?'drag-after':'drag-before');nodeDragState.targetId=target.dataset.nodeId;nodeDragState.targetParent=target.dataset.parentId;nodeDragState.after=after;}
   else{nodeDragState.targetId=null;}
   if(y<56)window.scrollBy(0,-12);else if(y>window.innerHeight-56)window.scrollBy(0,12);
 }
 function finishNodeDragCore(event){
-  if(!nodeDragState)return;event.preventDefault();const{id,targetId,after,active}=nodeDragState;removeNodeDragListeners();if(active&&targetId)moveNodeRelative(id,targetId,after);endNodeDrag();
+  if(!nodeDragState)return;event.preventDefault();const{id,targetId,after,active,parentId,targetParent}=nodeDragState;removeNodeDragListeners();if(active&&targetId)moveNodeRelative(id,targetId,after,parentId,targetParent);endNodeDrag();
 }
 function cancelNodeDrag(){removeNodeDragListeners();endNodeDrag();}
 function removeNodeDragListeners(){document.removeEventListener('mousemove',trackMouseNodeDrag);document.removeEventListener('touchmove',trackTouchNodeDrag);document.removeEventListener('mouseup',finishMouseNodeDrag);document.removeEventListener('touchend',finishTouchNodeDrag);document.removeEventListener('touchcancel',cancelNodeDrag);}
 function endNodeDrag(){clearNodeDropMarks();document.querySelectorAll('.p-node.dragging').forEach(el=>el.classList.remove('dragging'));nodeDragState=null;}
 function keyboardMoveNode(event,id){
-  if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;event.preventDefault();const loc=findNodeLocation(id);if(!loc)return;
-  const delta=event.key==='ArrowUp'?-1:1,target=loc.array[loc.index+delta];if(target)moveNodeRelative(id,target.id,delta>0);
+  if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;event.preventDefault();
+  const parentId=event.currentTarget.closest('.p-node').dataset.parentId,parent=findNode(parentId,goals);if(!parent)return;
+  const delta=event.key==='ArrowUp'?-1:1,target=parent.children[parent.children.findIndex(c=>c.id===id)+delta];
+  if(target)moveNodeRelative(id,target.id,delta>0,parentId,parentId);
 }
 
 function toggleNodeTagPicker(id){nodeTagState[id]=!nodeTagState[id];renderGoalContent();}
@@ -1580,7 +1662,7 @@ function nodeTagPicker(node){
 // ── STEP ↔ HABIT LINKS ──
 function habitLinks(hid){
   const out=[];
-  goals.forEach(g=>{const walk=(arr,anc)=>arr.forEach(n=>{if(n.habitId===hid)out.push({g,n,anc});walk(n.children||[],[n,...anc]);});walk(g.children||[],[]);});
+  goals.forEach(g=>{const walk=(arr,anc)=>arr.forEach(n=>{if(n.habitId===hid&&!out.some(o=>o.g===g&&o.n===n))out.push({g,n,anc});walk(n.children||[],[n,...anc]);});walk(g.children||[],[]);});
   return out;
 }
 // A step with its own dates uses them (a missing start = the day it was linked); an undated step inherits from its parents, then the goal
@@ -1629,7 +1711,7 @@ function nodeHabitPicker(node){
   }
   return`<select class="inp habit-select" aria-label="Habit for ${esc(node.name)}" onchange="linkNodeHabit('${node.id}',this.value)">${opts}</select>${info}`;
 }
-function renderPNode(node,depth){
+function renderPNode(node,depth,parentId){
   const sel=activeStepId===node.id;const hasC=node.children.length>0;
   const t=timers[node.id];const totalSp=(t?t.done:0)+countChildSp(node);
   const fs=depth===0?'15px':'13px';const fw=depth===0?'700':'500';
@@ -1640,8 +1722,9 @@ function renderPNode(node,depth){
   const dOpen=nodeDateState[node.id]||false;
   const tOpen=nodeTagState[node.id]||false;const chips=nodeTagChips(node);
   const hOpen=nodeHabitState[node.id]||false;const habitChip=nodeHabitChip(node);
+  const shareKey=parentId+'/'+node.id,sOpen=nodeShareState[shareKey]||false;const shareChip=nodeShareChip(node,parentId);
 
-  return`<div class="p-node" data-node-id="${node.id}">
+  return`<div class="p-node" data-node-id="${node.id}" data-parent-id="${parentId}">
     <div class="p-row${sel?' sel':''}">
     <button class="drag-handle" aria-label="Drag ${esc(node.name)}" title="Drag to reorder · arrow keys also work" onmousedown="beginMouseNodeDrag(event,'${node.id}')" ontouchstart="beginTouchNodeDrag(event,'${node.id}')" onkeydown="keyboardMoveNode(event,'${node.id}')">↕</button>
     <div class="p-dot${node.done?' done':''}${sel?' act':''}" onclick="toggleDone('${node.id}')"></div>
@@ -1654,23 +1737,25 @@ function renderPNode(node,depth){
       <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent)':'var(--text3)'}">DF</button>
       <button class="btn btn-ghost btn-xs" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}" style="color:${chips||tOpen?'var(--accent)':'var(--text3)'}">#</button>
       <button class="btn btn-ghost btn-xs" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}" aria-expanded="${hOpen}" style="color:${habitChip||hOpen?'var(--accent-d)':'var(--text3)'}">↻</button>
-      <button class="btn btn-ghost btn-xs" onclick="showInline('${node.id}')">+</button>
-      <button class="btn btn-danger btn-xs" onclick="removeNode('${node.id}')">×</button>
-    </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}${habitChip}</div>
+      <button class="btn btn-ghost btn-xs" onclick="toggleNodeSharePicker('${shareKey}')" title="Also include elsewhere" aria-label="Share ${esc(node.name)} with another goal" aria-expanded="${sOpen}" style="color:${shareChip||sOpen?'var(--accent-d)':'var(--text3)'}">⇄</button>
+      <button class="btn btn-ghost btn-xs" onclick="showInline(this)">+</button>
+      <button class="btn btn-danger btn-xs" onclick="removeNode('${node.id}',this)">×</button>
+    </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}${habitChip}${shareChip}</div>
+    <div class="node-habit${sOpen?' open':''}">${sOpen?nodeSharePicker(node,parentId):''}</div>
     <div class="node-habit${hOpen?' open':''}">${hOpen?nodeHabitPicker(node):''}</div>
     <div class="node-tags${tOpen?' open':''}">${tOpen?nodeTagPicker(node):''}</div>
-    <div class="node-dates${dOpen?' open':''}" id="nd-${node.id}">
+    <div class="node-dates${dOpen?' open':''}">
       <div class="date-row">
         <div><div class="date-lbl">Start</div>${dateFieldHTML({kind:'node',id:node.id,field:'startDate',value:node.startDate})}</div>
         <div><div class="date-lbl" style="${isOverdue?'color:#ff4444':''}">Deadline${isOverdue?' ⚠':''}</div>${dateFieldHTML({kind:'node',id:node.id,field:'deadline',value:node.deadline,overdue:isOverdue})}</div>
       </div>
     </div>
-    <div class="add-inline" id="ail-${node.id}">
-      <input class="inp" type="text" id="ai-${node.id}" placeholder="Sub-step..." style="font-size:12px;padding:7px 12px" onkeydown="if(event.key==='Enter')addStep('${node.id}')">
-      <button class="btn btn-purple btn-xs" onclick="addStep('${node.id}')">Add</button>
-      <button class="btn btn-ghost btn-xs" onclick="hideInline('${node.id}')">Cancel</button>
+    <div class="add-inline">
+      <input class="inp" type="text" placeholder="Sub-step..." style="font-size:12px;padding:7px 12px" onkeydown="if(event.key==='Enter')addStep('${node.id}',this)">
+      <button class="btn btn-purple btn-xs" onclick="addStep('${node.id}',this)">Add</button>
+      <button class="btn btn-ghost btn-xs" onclick="hideInline(this)">Cancel</button>
     </div>
-    ${hasC&&!node.collapsed?`<div class="p-kids">${node.children.map(c=>renderPNode(c,depth+1)).join('')}</div>`:''}
+    ${hasC&&!node.collapsed?`<div class="p-kids">${node.children.map(c=>renderPNode(c,depth+1,node.id)).join('')}</div>`:''}
   </div>`;
 }
 
@@ -1732,8 +1817,9 @@ function renderSprintPanel(){
   </div>`;
 }
 
-function countNodes(arr){let t=0;arr.forEach(n=>{t++;t+=countNodes(n.children);});return t;}
-function countDone(arr){let t=0;arr.forEach(n=>{if(n.done)t++;t+=countDone(n.children);});return t;}
+function uniqueNodes(arr){const m=new Map();walkNodes(arr,n=>{if(!m.has(n.id))m.set(n.id,n);});return[...m.values()];}
+function countNodes(arr){return uniqueNodes(arr).length;}
+function countDone(arr){return uniqueNodes(arr).filter(n=>n.done).length;}
 function goalProgress(g){const total=countNodes(g.children);if(!total)return 0;return Math.round(countDone(g.children)/total*100);}
 function goalProgressColor(pct){if(pct>=100)return'#5aaf78';if(pct>=60)return'#6b9e7a';if(pct>=30)return'#f5a623';return'#e05555';}
 function getVisibleGoalTabs(){
@@ -1862,8 +1948,10 @@ function renderGoalContent(){
   h+=`<div class="card" style="margin-bottom:12px">
     <div style="display:flex;align-items:center;justify-content:space-between">
       <div class="card-label" style="margin-bottom:0">Goal dates${gdHas&&!gdOpen?`<span style="margin-left:8px;font-size:10px;color:var(--accent-d);font-weight:600;font-style:normal">${g.startDate?fmtShort(g.startDate):'?'} → ${g.deadline?fmtShort(g.deadline):'?'}${isOverdue?' ⚠':''}</span>`:''}</div>
-      <button class="date-toggle${gdOpen?' open':''}${gdHas?' has':''}" onclick="toggleGoalDates('${g.id}')"><i class="timeline-icon">◷</i> <span style="margin-left:2px">DATES</span></button>
+      <div style="display:flex;gap:6px;align-items:center"><button class="date-toggle${nodeShareState['goal/'+g.id]?' open':''}${placesOf(g.id).length?' has':''}" onclick="toggleNodeSharePicker('goal/${g.id}')" title="Include this goal in another" aria-label="Include this goal in another">⇄ <span class="share-word" style="margin-left:2px">SHARE</span></button><button class="date-toggle${gdOpen?' open':''}${gdHas?' has':''}" onclick="toggleGoalDates('${g.id}')"><i class="timeline-icon">◷</i> <span style="margin-left:2px">DATES</span></button></div>
     </div>
+    ${placesOf(g.id).length?`<div class="h-links" style="padding-top:8px">${placesOf(g.id).map(p=>`<button class="habit-link" onclick="openGoalNode('${p.goal.id}','${g.id}')">⇄ Part of ${esc(placeLabel(p))} ↗</button>`).join('')}</div>`:''}
+    <div class="node-habit${nodeShareState['goal/'+g.id]?' open':''}" style="padding-left:0">${nodeShareState['goal/'+g.id]?nodeSharePicker(g,null):''}</div>
     <div class="goal-dates-body${gdOpen?' open':''}" id="gd-${g.id}">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding-top:10px">
         <div><div class="date-lbl">Start date</div>${dateFieldHTML({kind:'goal',id:g.id,field:'startDate',value:g.startDate})}</div>
@@ -1882,7 +1970,7 @@ function renderGoalContent(){
   }
 
   h+=`<div class="card"><div class="card-label">Pipeline</div>
-    ${g.children.length?g.children.map(n=>renderPNode(n,0)).join(''):`<div style="font-size:12px;color:var(--text3);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em">No steps yet</div>`}
+    ${g.children.length?g.children.map(n=>renderPNode(n,0,g.id)).join(''):`<div style="font-size:12px;color:var(--text3);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em">No steps yet</div>`}
     <div class="divider" style="margin:14px 0 12px"></div>
     <div class="row"><input class="inp" type="text" id="root-inp-${g.id}" placeholder="Add step to this goal..." onkeydown="if(event.key==='Enter')addRootStep('${g.id}')"><button class="btn btn-purple" onclick="addRootStep('${g.id}')">+ Step</button></div>
   </div>`;
@@ -2195,14 +2283,14 @@ function renderGoalCal(){
   const activeOn=k=>goals.map((g,gi)=>({g,gi})).filter(({g})=>{const s=g.startDate,e=g.deadline;if(s&&e)return s<=k&&k<=e;if(e)return k===e;if(s)return k===s;return false;});
 
   let html=`<tr>${['Su','Mo','Tu','We','Th','Fr','Sa'].map(d=>`<td class="cal-wd">${d}</td>`).join('')}</tr><tr>`;
-  let col=0,monthXP=0,monthGoals=0,monthSprints=0,dueTotal=0,dueDone=0,dueOver=0;
+  let col=0,monthXP=0,monthGoals=0,monthSprints=0,dueTotal=0,dueDone=0,dueOver=0;const seenDue=new Set();
   for(let i=0;i<firstDay;i++){html+=`<td class="cal-cell empty"></td>`;col++;}
   for(let day=1;day<=daysInMonth;day++){
     const k=mk(day);
     const sp=spByDay[k]||0,go=goByDay[k]||0,xp=sp*10+go*100;
     monthXP+=xp;monthGoals+=go;monthSprints+=sp;
     const due=dueByDay[k]||[];
-    due.forEach(({r})=>{dueTotal++;if(r.done)dueDone++;else if(k<TODAY)dueOver++;});
+    due.forEach(({r})=>{if(seenDue.has(r.id))return;seenDue.add(r.id);dueTotal++;if(r.done)dueDone++;else if(k<TODAY)dueOver++;});
     let cls=sp&&go?'both':sp?'has-sp':go?'has-go':'';
     const dots=activeOn(k).slice(0,4).map(({gi})=>`<i style="background:${GCAL_COLORS[gi%GCAL_COLORS.length]}"></i>`).join('');
     let flag='';
@@ -2948,7 +3036,7 @@ restoreTimerState();
     function hydrateApp(){
       if(TEST&&TEST.onHydrate)TEST.onHydrate();
       try{
-        goals=LS('lt2_goals')||[];
+        goals=unpackGoals(LS('lt2_goals')||[]);
         goalTags=LS('lt2_goal_tags')||[];
         goalTagGroups=LS('lt2_goal_tag_groups')||[];
         goalSort=LS('lt2_goal_sort')||'manual';
