@@ -234,11 +234,6 @@ textarea.inp{resize:none;line-height:1.6}
 .p-sp-badge{font-size:11px;padding:2px 9px;border-radius:var(--radius-pill);background:var(--accent);color:white;flex-shrink:0;font-weight:600}
 .p-date-badge{font-size:10px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--bg3);color:var(--text3);flex-shrink:0;border:1px solid var(--border)}
 .p-date-badge.has-date{color:var(--accent-d);border-color:var(--accent-mid);background:var(--accent-dim)}
-.p-menu{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;padding:0 12px 6px 40px}
-.p-menu-btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:30px;font-size:14px;font-weight:700;color:var(--text2);background:var(--bg2);border-radius:9px}
-.p-menu-btn.on{background:var(--accent-dim);color:var(--accent-d)}
-.p-menu-btn.danger{color:var(--peach-text)}
-.p-menu-btn:focus-visible{outline:2px solid var(--accent-d)}
 .p-tags{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding-left:72px;margin-top:-2px;cursor:pointer}
 .p-tagchip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;line-height:1.2;padding:2px 7px;border-radius:var(--radius-pill);border:1px solid var(--tag-color,var(--border2));background:color-mix(in srgb,var(--tag-color,var(--accent)) 12%,var(--bg1));color:var(--text2)}
 .p-habit,.h-links{flex:1 1 100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
@@ -279,7 +274,9 @@ textarea.inp{resize:none;line-height:1.6}
   .p-acts .p-fold{min-width:20px}
   .p-name{flex-basis:5em}
   .p-tags,.p-habit{padding-left:52px}
-  .p-menu{padding:0 4px 6px 8px}
+  .p-acts.all{width:100%;justify-content:flex-end;flex-wrap:wrap}
+  .p-acts.all .btn-xs,.p-acts.all .date-toggle{min-width:24px;padding:6px 0}
+  .p-acts.all .p-more{margin-left:6px}
 }
 
 /* FOCUS / SPRINT */
@@ -1748,19 +1745,17 @@ function renderPNode(node,depth,parentId){
     <span class="p-name${node.done?' done':''}" title="Double-click to rename" onclick="tapItem('step','${node.id}',event,()=>selectStep('${node.id}'))" style="font-size:${fs};font-weight:${fw}">${esc(node.name)}</span>
     ${deadlineBadge}
     ${totalSp>0?`<span class="p-sp-badge">${totalSp}SP</span>`:''}
-    <div class="p-acts">
+    <div class="p-acts${mOpen?' all':''}">
+      ${mOpen?`<button class="date-toggle${dOpen?' open':''}${hasAnyDate?' has':''}" onclick="toggleNodeDates('${node.id}')" title="Toggle timeline" aria-label="Toggle timeline for ${esc(node.name)}"><i class="timeline-icon">◷</i></button>`:''}
       ${hasC?`<button class="btn btn-ghost btn-xs p-fold" onclick="toggleCollapse('${node.id}')" style="font-size:11px" aria-label="${node.collapsed?'Expand':'Collapse'} ${esc(node.name)}">${node.collapsed?'▸':'▾'}</button>`:''}
       <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent-d)':'var(--text3)'}" title="Daily focus">DF</button>
+      ${mOpen?`<button class="btn btn-ghost btn-xs" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}" style="color:${chips||tOpen?'var(--accent-d)':'var(--text3)'}">#</button>
+      <button class="btn btn-ghost btn-xs" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}" style="color:${habitChip||hOpen?'var(--accent-d)':'var(--text3)'}">↻</button>
+      <button class="btn btn-ghost btn-xs" onclick="toggleNodeSharePicker('${shareKey}')" title="Include elsewhere" aria-label="Include ${esc(node.name)} elsewhere" style="color:${shareChip||sOpen?'var(--accent-d)':'var(--text3)'}">⇄</button>`:''}
       <button class="btn btn-ghost btn-xs" onclick="showInline(this)" title="Add sub-step" aria-label="Add a sub-step to ${esc(node.name)}">+</button>
+      ${mOpen?`<button class="btn btn-danger btn-xs" onclick="removeNode('${node.id}',this)" title="Delete" aria-label="Delete ${esc(node.name)}">×</button>`:''}
       <button class="btn btn-ghost btn-xs p-more" onclick="toggleNodeMenus(this)" title="${mOpen?'Hide':'Show'} extra icons on all steps" aria-label="${mOpen?'Hide':'Show'} extra actions on all steps" aria-expanded="${mOpen}" style="color:${mOpen?'var(--accent-d)':'var(--text3)'}">⋯</button>
     </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}${habitChip}${shareChip}</div>
-    ${mOpen?`<div class="p-menu">
-      <button class="p-menu-btn${dOpen?' on':''}" onclick="toggleNodeDates('${node.id}')" title="Dates" aria-label="Dates for ${esc(node.name)}">◷</button>
-      <button class="p-menu-btn${tOpen?' on':''}" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}">#</button>
-      <button class="p-menu-btn${hOpen?' on':''}" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}">↻</button>
-      <button class="p-menu-btn${sOpen?' on':''}" onclick="toggleNodeSharePicker('${shareKey}')" title="Include elsewhere" aria-label="Include ${esc(node.name)} elsewhere">⇄</button>
-      <button class="p-menu-btn danger" onclick="removeNode('${node.id}',this)" title="Delete" aria-label="Delete ${esc(node.name)}">×</button>
-    </div>`:''}
     <div class="node-habit${sOpen?' open':''}">${sOpen?nodeSharePicker(node,parentId):''}</div>
     <div class="node-habit${hOpen?' open':''}">${hOpen?nodeHabitPicker(node):''}</div>
     <div class="node-tags${tOpen?' open':''}">${tOpen?nodeTagPicker(node):''}</div>
