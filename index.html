@@ -769,7 +769,7 @@ let habitGoalMap={};   // last seen streak goal per habit, to spot changes
 const PIN_ORDER=['yellow','white','blue','green','red','gold'];
 const PIN_UPGRADE={yellow:'white',white:'blue',blue:'green',green:'red'};
 const PIN_MIN_STREAK=7,PIN_MIN_STOPWATCH=300;
-const PIN_EARN={yellow:'Finished sprint · 10 push-ups · posture',white:'30 min of silence · or 2 Yellow',blue:'Devices compliance day · or 2 White',green:'First-level step of a goal done · or 2 Blue',red:'Habit streak goal reached (7+ days) · or 2 Green',gold:'Whole goal finished: every step and sub-step done'};
+const PIN_EARN={yellow:'Finished sprint · 5 min naked sit · 10 push-ups · posture',white:'30 min of silence · 10+ min naked sit · or 2 Yellow',blue:'Devices compliance day · or 2 White',green:'First-level step of a goal done · or 2 Blue',red:'Habit streak goal reached (7+ days) · or 2 Green',gold:'Whole goal finished: every step and sub-step done'};
 const PIN_CLAIMS={yellow:[{id:'pushups',label:'10 push-ups'},{id:'posture',label:'Posture'}],white:[{id:'silence',label:'30 min silence'}],blue:[{id:'devices',label:'Compliance day',daily:true}]};
 const pinName=p=>p[0].toUpperCase()+p.slice(1);
 function pinBalance(p){return pins.reduce((t,e)=>t+(e.pin===p?e.delta:0),0);}
@@ -2678,7 +2678,7 @@ function bpSitSetTarget(sec){
   bpRenderSit();
 }
 function bpSitElapsed(s){return Math.max(0,Math.floor((s.elapsed||0)+(s.running&&s.startedAt?(Date.now()-s.startedAt)/1000:0)));}
-function bpFinishSit(s){s.elapsed=s.target;s.running=false;delete s.startedAt;bpSaveSit(s);clearInterval(bpSitInterval);bpSitInterval=null;showNotify('Naked sit complete');awardXP(15,'NAKED SIT');bpRenderSit();}
+function bpFinishSit(s){const endKey=Math.round(((s.startedAt||Date.now())+(s.target-(s.elapsed||0))*1000)/1000);s.elapsed=s.target;s.running=false;delete s.startedAt;bpSaveSit(s);clearInterval(bpSitInterval);bpSitInterval=null;showNotify('Naked sit complete');awardXP(15,'NAKED SIT');if(s.target>=300)earnPin(s.target>=600?'white':'yellow','sit',Math.round(s.target/60)+' min naked sit','sit:'+endKey);bpRenderSit();}
 function bpSitTick(){const s=bpGetSit();if(!s.running)return false;if(!s.startedAt){s.startedAt=Date.now();bpSaveSit(s);}if(bpSitElapsed(s)>=s.target){bpFinishSit(s);return false;}bpRenderSit();return true;}
 function bpEnsureSitLoop(){clearInterval(bpSitInterval);bpSitInterval=null;if(bpSitTick())bpSitInterval=setInterval(()=>{if(!bpSitTick()){clearInterval(bpSitInterval);bpSitInterval=null;}},500);}
 function bpSitToggle(){
