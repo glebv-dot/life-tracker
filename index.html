@@ -376,6 +376,24 @@ textarea.inp{resize:none;line-height:1.6}
 ::-webkit-scrollbar-thumb{background:var(--bg3);border-radius:2px}
 
 /* WHEEL */
+.pin-row{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
+.pin-dot{width:22px;height:22px;border-radius:50%;border:2.5px solid;flex-shrink:0;margin-top:1px;box-shadow:0 1px 4px var(--shadow2)}
+.pin-info{flex:1;min-width:0}
+.pin-title{font-size:15px;font-weight:700;color:var(--text);display:flex;align-items:baseline;gap:8px}
+.pin-count{font-family:var(--mono);font-size:14px;font-weight:700;color:var(--text)}
+.pin-earn{font-size:11px;color:var(--text2);line-height:1.4;margin-top:2px}
+.pin-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.pin-btn{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;font-weight:600;color:var(--accent-d);border:1.5px solid var(--accent-mid);background:var(--accent-dim);border-radius:var(--radius-pill);padding:6px 11px}
+.pin-btn.trade{color:var(--text);border-color:var(--border2);background:var(--bg2)}
+.pin-btn:disabled{opacity:.45;cursor:default}
+.pin-btn:focus-visible{outline:2px solid var(--accent-d)}
+.pin-recent{padding-top:12px}
+.pin-recent-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+.pin-recent-head .pin-btn{text-transform:none;letter-spacing:0;font-size:11px;padding:4px 9px}
+.pin-log{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--text2);padding:3px 0}
+.pin-log b{color:var(--text);white-space:nowrap}
+.pin-log span{flex:1;min-width:0;overflow-wrap:break-word}
+.pin-log em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--text3);white-space:nowrap}
 .wheel-pin-row{display:flex;align-items:flex-start;gap:14px;padding:14px;border-radius:var(--radius-sm);cursor:pointer;transition:background .12s;margin-bottom:4px}
 .wheel-pin-row:hover{background:var(--bg2)}
 .wheel-pin-row.on{background:var(--accent-dim);outline:1.5px solid var(--accent-mid);border-radius:var(--radius-sm)}
@@ -558,6 +576,7 @@ textarea.inp{resize:none;line-height:1.6}
     <div class="page-title">Wheel</div>
   </div>
   <div class="sec">
+    <div class="card"><div class="card-label">Pin wallet</div><div id="pin-wallet"></div></div>
     <div class="card" style="text-align:center;padding-bottom:20px">
       <div style="position:relative;display:inline-block;margin:0 auto 16px">
         <canvas id="wheel-canvas" width="300" height="300" style="display:block;border-radius:50%;box-shadow:0 6px 28px var(--shadow2)"></canvas>
@@ -742,6 +761,81 @@ let timers=LS('lt2_timers')||{};
 let stopwatch=LS('lt2_stopwatch')||{running:false,elapsed:0,startedAt:null,stepId:null};
 let history=LS('lt2_history')||[];
 let woops=LS('lt2_woops')||[];
+
+// ── PIN WALLET ──  balances are the sum of a ledger: {id,date,ts,pin,delta,why,label,key?}
+let pins=LS('lt2_pins')||[];
+const PIN_ORDER=['yellow','white','blue','green','red','gold'];
+const PIN_UPGRADE={yellow:'white',white:'blue',blue:'green',green:'red'};
+const PIN_MIN_STREAK=7,PIN_MIN_STOPWATCH=300;
+const PIN_EARN={yellow:'Finished sprint · 10 push-ups · posture',white:'30 min of silence · or 2 Yellow',blue:'Devices compliance day · or 2 White',green:'First-level step of a goal done · or 2 Blue',red:'Habit streak goal reached (7+ days) · or 2 Green',gold:'Every first-level step of a goal done'};
+const PIN_CLAIMS={yellow:[{id:'pushups',label:'10 push-ups'},{id:'posture',label:'Posture'}],white:[{id:'silence',label:'30 min silence'}],blue:[{id:'devices',label:'Compliance day',daily:true}]};
+const pinName=p=>p[0].toUpperCase()+p.slice(1);
+function pinBalance(p){return pins.reduce((t,e)=>t+(e.pin===p?e.delta:0),0);}
+function pinKeyNet(key){return pins.reduce((t,e)=>t+(e.key===key?e.delta:0),0);}
+function addPinEntry(pin,delta,why,label,extra){const e=Object.assign({id:uid(),date:fmtDate(),ts:Date.now(),pin,delta,why,label},extra||{});pins.push(e);return e;}
+function savePins(){LSS('lt2_pins',pins);renderPinWallet();wheelRenderPins();wheelUpdateSpinButton();}
+// A key makes an award happen once; revoking and re-earning it nets out, so untick/re-tick can't farm pins
+function earnPin(pin,why,label,key,extra){
+  if(key&&pinKeyNet(key)>0)return false;
+  addPinEntry(pin,1,why,label,key?Object.assign({key},extra):extra);savePins();
+  setTimeout(()=>showNotify('+1 '+pin.toUpperCase()+' PIN · '+label.slice(0,32),2600),900);return true;
+}
+function revokePin(key){
+  if(pinKeyNet(key)<=0)return;
+  const e=[...pins].reverse().find(x=>x.key===key&&x.delta>0);
+  addPinEntry(e.pin,-1,'revoke','Taken back: '+e.label,{key});savePins();
+}
+function syncMilestonePins(nodeId){
+  const g=goals.find(x=>x.children.some(c=>c.id===nodeId));if(!g)return;
+  const n=g.children.find(c=>c.id===nodeId);
+  if(n.done)earnPin('green','milestone',n.name,'ms:'+n.id);else revokePin('ms:'+n.id);
+  if(g.children.every(c=>c.done))earnPin('gold','goal',g.name,'gold:'+g.id);else revokePin('gold:'+g.id);
+}
+function habitRunStart(hid){
+  const st=getHabitStreak(hid);if(!st)return null;
+  const log=getHlog(),d=new Date(TODAY+'T12:00:00');
+  if(!(log[TODAY]&&log[TODAY][hid]))d.setDate(d.getDate()-1);
+  d.setDate(d.getDate()-(st-1));return fmtDate(d);
+}
+function habitRunLength(hid,start){const log=getHlog(),d=new Date(start+'T12:00:00');let n=0;while(log[fmtDate(d)]&&log[fmtDate(d)][hid]){n++;d.setDate(d.getDate()+1);}return n;}
+function syncStreakPins(h){
+  const prefix='streak:'+h.id+':';
+  const keys=()=>[...new Set(pins.filter(e=>e.key&&e.key.startsWith(prefix)).map(e=>e.key))];
+  keys().forEach(key=>{const a=pins.find(e=>e.key===key&&e.delta>0);if(a&&habitRunLength(h.id,key.slice(prefix.length))<a.need)revokePin(key);});
+  const goal=effectiveHabitGoal(h);
+  if(goal<PIN_MIN_STREAK||getHabitStreak(h.id)<goal)return;
+  const start=habitRunStart(h.id);
+  if(keys().some(k=>pinKeyNet(k)>0&&k.slice(prefix.length)>=start))return;   // this run was already rewarded
+  earnPin('red','streak',h.name+' · '+goal+' days',prefix+start,{need:goal});
+}
+function claimPin(pin,cid){
+  const c=PIN_CLAIMS[pin].find(x=>x.id===cid);if(!c)return;
+  if(c.daily){if(!earnPin(pin,'claim',c.label,'claim:'+cid+':'+TODAY))showNotify('Already claimed today');return;}
+  earnPin(pin,'claim',c.label);
+}
+function exchangePins(from){
+  const to=PIN_UPGRADE[from];if(!to||pinBalance(from)<2)return;
+  const x=uid();addPinEntry(from,-2,'exchange','Traded for 1 '+pinName(to),{x});addPinEntry(to,1,'exchange','From 2 '+pinName(from),{x});savePins();
+}
+function lastUndoablePin(){return [...pins].reverse().find(e=>e.why==='claim'||e.why==='exchange')||null;}
+function undoLastPin(){
+  const e=lastUndoablePin();if(!e)return;
+  const drop=pins.filter(x=>e.x?x.x===e.x:x.id===e.id);
+  if(drop.some(x=>x.delta>0&&pinBalance(x.pin)<x.delta)){showNotify('That pin is already used');return;}
+  pins=pins.filter(x=>!drop.includes(x));savePins();
+}
+function renderPinWallet(){
+  const el=document.getElementById('pin-wallet');if(!el)return;
+  const rows=PIN_ORDER.map(p=>{
+    const info=WHEEL_PINS.find(x=>x.id===p),bal=pinBalance(p),up=PIN_UPGRADE[p];
+    const claims=(PIN_CLAIMS[p]||[]).map(c=>{const done=c.daily&&pinKeyNet('claim:'+c.id+':'+TODAY)>0;return`<button class="pin-btn" onclick="claimPin('${p}','${c.id}')"${done?' disabled':''}>${done?'✓ ':'+ '}${c.label}</button>`;}).join('');
+    const trade=up?`<button class="pin-btn trade" onclick="exchangePins('${p}')"${bal<2?' disabled':''}>2 → 1 ${pinName(up)}</button>`:'';
+    return`<div class="pin-row" data-pin="${p}"><span class="pin-dot" style="background:${info.pinColor};border-color:${info.pinBorder}"></span>
+      <div class="pin-info"><div class="pin-title">${pinName(p)}<span class="pin-count">× ${bal}</span></div><div class="pin-earn">${PIN_EARN[p]}</div>${claims||trade?`<div class="pin-btns">${claims}${trade}</div>`:''}</div></div>`;
+  }).join('');
+  const recent=pins.slice(-6).reverse().map(e=>`<div class="pin-log"><b>${e.delta>0?'+':'−'}${Math.abs(e.delta)} ${pinName(e.pin)}</b><span>${esc(e.label||e.why)}</span><em>${isoToDMY(e.date).slice(0,5)}</em></div>`).join('');
+  el.innerHTML=rows+`<div class="pin-recent"><div class="pin-recent-head"><span>Recent</span>${lastUndoablePin()?'<button class="pin-btn" onclick="undoLastPin()">Undo last claim / trade</button>':''}</div>${recent||'<div class="pin-earn">No pins yet. Finish a sprint to earn your first Yellow.</div>'}</div>`;
+}
 let sprintDur=LS('lt2_dur')||5;
 let activeGoalIdx=0,activeStepId=null,timerInt=null;
 let habitViewDate=TODAY;
@@ -872,7 +966,7 @@ function switchTab(t){
   if(t==='habits'){renderHabits();renderHeatmap();renderCompound();}
   if(t==='history'){renderCalendar();renderHistory();}
   if(t==='fw')fwRenderList();
-  if(t==='wheel'){wheelDrawStatic();wheelRenderPins();wheelTableRender();}
+  if(t==='wheel'){wheelDrawStatic();wheelRenderPins();wheelTableRender();renderPinWallet();wheelUpdateSpinButton();}
   if(t==='boredom')bpRenderAll();
 }
 
@@ -1394,7 +1488,7 @@ function saveNodeText(nid,field,val){const n=findNode(nid,goals);if(n){n[field]=
 function addStep(pid){const inp=document.getElementById('ai-'+pid);if(!inp)return;const name=inp.value.trim();if(!name)return;const par=findNode(pid,goals);if(par)par.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';const el=document.getElementById('ail-'+pid);if(el)el.classList.remove('open');saveAll();renderGoalContent();}
 function addRootStep(gid){const inp=document.getElementById('root-inp-'+gid);if(!inp)return;const name=inp.value.trim();if(!name)return;const g=goals.find(x=>x.id===gid);if(g)g.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';saveAll();renderGoalContent();}
 function removeNode(id){function del(arr){for(let i=0;i<arr.length;i++){if(arr[i].id===id){arr.splice(i,1);return true;}if(del(arr[i].children))return true;}}del(goals);if(activeStepId===id)activeStepId=null;saveAll();renderGoalContent();}
-function toggleDone(id){const n=findNode(id,goals);if(!n)return;n.done=!n.done;if(n.done){const sc=countChildSp(n)+(timers[id]?timers[id].done:0);history.push({type:'goal',name:n.name,date:TODAY,id,sprintCount:sc});awardXP(100,'GOAL COMPLETE');}else{const idx=[...history].reverse().findIndex(h=>h.type==='goal'&&h.id===id);if(idx>=0)history.splice(history.length-1-idx,1);}saveAll();renderGoalContent();}
+function toggleDone(id){const n=findNode(id,goals);if(!n)return;n.done=!n.done;if(n.done){const sc=countChildSp(n)+(timers[id]?timers[id].done:0);history.push({type:'goal',name:n.name,date:TODAY,id,sprintCount:sc});awardXP(100,'GOAL COMPLETE');}else{const idx=[...history].reverse().findIndex(h=>h.type==='goal'&&h.id===id);if(idx>=0)history.splice(history.length-1-idx,1);}saveAll();renderGoalContent();syncMilestonePins(id);}
 function toggleCollapse(id){const n=findNode(id,goals);if(n)n.collapsed=!n.collapsed;saveAll();renderGoalContent();}
 function toggleFocus(id){const n=findNode(id,goals);if(n)n.inFocus=!n.inFocus;saveAll();renderGoalContent();}
 function selectStep(id){activeStepId=id;if(!timers[id])timers[id]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};if(stopwatch.running)swMode=stopwatch.stepId===id;saveAll();renderGoalContent();}
@@ -1790,14 +1884,14 @@ function toggleSW(){
   if(stopwatch.running){
     const stepId=stopwatch.stepId,duration=getStopwatchElapsed();clearInterval(swInt);swInt=null;
     stopwatch={running:false,elapsed:0,startedAt:null,stepId:null};swRunning=false;swSec=0;
-    if(duration>0){if(!timers[stepId])timers[stepId]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};timers[stepId].done++;const node=findNode(stepId,goals);history.push({type:'sprint',name:node?node.name:'',date:fmtDate(),stepId,duration});saveAll();awardXP(10,'SPRINT');const chain=getChainDataForDate(fmtDate());if(chain.badge)showNotify(chain.badge.label+' +'+chain.badge.xpBonus+'XP BONUS',2500);showNotify('Sprint done ✓');}
+    if(duration>0){if(!timers[stepId])timers[stepId]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};timers[stepId].done++;const node=findNode(stepId,goals);history.push({type:'sprint',name:node?node.name:'',date:fmtDate(),stepId,duration});saveAll();awardXP(10,'SPRINT');if(duration>=PIN_MIN_STOPWATCH)earnPin('yellow','sprint',node?node.name:'Sprint');const chain=getChainDataForDate(fmtDate());if(chain.badge)showNotify(chain.badge.label+' +'+chain.badge.xpBonus+'XP BONUS',2500);showNotify('Sprint done ✓');}
   }else{
     if(!activeStepId)return;stopwatch={running:true,elapsed:0,startedAt:Date.now(),stepId:activeStepId};swRunning=true;swSec=0;saveAll();ensureStopwatchLoop();
   }
   renderGoalContent();
 }
 function resetSW(){clearInterval(swInt);swInt=null;stopwatch={running:false,elapsed:0,startedAt:null,stepId:null};swRunning=false;swSec=0;saveAll();renderGoalContent();}
-function finishCountdown(stepId,t){t.done++;t.running=false;t.sec=t.total;delete t.endAt;const node=findNode(stepId,goals);history.push({type:'sprint',name:node?node.name:'',date:fmtDate(),stepId,duration:t.total});saveAll();awardXP(10,'SPRINT');const chain=getChainDataForDate(fmtDate());if(chain.badge)setTimeout(()=>showNotify(chain.badge.label+' +'+chain.badge.xpBonus+'XP BONUS',2500),500);showNotify('Sprint done ✓');}
+function finishCountdown(stepId,t){const endKey=t.endAt||Date.now();t.done++;t.running=false;t.sec=t.total;delete t.endAt;const node=findNode(stepId,goals);history.push({type:'sprint',name:node?node.name:'',date:fmtDate(),stepId,duration:t.total});saveAll();awardXP(10,'SPRINT');earnPin('yellow','sprint',node?node.name:'Sprint','sprint:'+stepId+':'+endKey);const chain=getChainDataForDate(fmtDate());if(chain.badge)setTimeout(()=>showNotify(chain.badge.label+' +'+chain.badge.xpBonus+'XP BONUS',2500),500);showNotify('Sprint done ✓');}
 function tickCountdowns(){
   const now=Date.now();let any=false,changed=false;
   Object.keys(timers).forEach(stepId=>{const t=timers[stepId];if(!t||!t.running)return;any=true;if(!t.endAt)t.endAt=now+Math.max(0,t.sec||0)*1000;const remaining=Math.max(0,Math.ceil((t.endAt-now)/1000));if(t.sec!==remaining){t.sec=remaining;changed=true;}if(remaining<=0){finishCountdown(stepId,t);changed=true;}});
@@ -1864,6 +1958,7 @@ function toggleHabit(i){
   saveAll();
   if(!cur&&habitViewDate===TODAY){awardXP(5,'HABIT');const g=effectiveHabitGoal(habits[i]);if(g&&getHabitStreak(habits[i].id)===g)showNotify('STREAK GOAL REACHED · '+g+(g===1?' DAY':' DAYS'),3000);}
   renderHabits();renderHeatmap();renderCompound();renderXPBar();
+  syncStreakPins(habits[i]);
 }
 function removeHabit(i){unlinkHabit(habits[i].id);habits.splice(i,1);saveAll();renderHabits();renderHeatmap();renderCompound();}
 function addHabit(){const inp=document.getElementById('h-input');const name=inp.value.trim();if(!name)return;habits.push({id:uid(),name,color:'var(--accent)',done:false,created:TODAY});inp.value='';saveAll();renderHabits();renderHeatmap();renderCompound();}
@@ -2257,42 +2352,51 @@ const WHEEL_ALL=[
   {name:'T4',color:'#e05555',textColor:'#2a0d0d',weight:8, reward:'Coffee + dessert / Shopping'},
   {name:'T5',color:'#d4a017',textColor:'#2f2200',weight:2, reward:'Big purchase / Nice weekend'},
 ];
+// odds are percentages per pin: each step up the ladder is clearly better than two of the pin below
 const WHEEL_PINS=[
-  {id:'yellow',label:'Yellow pin',pinColor:'#f5d020',pinBorder:'#b09800',eligible:['T1'],desc:'Only T1 available'},
-  {id:'white', label:'White pin', pinColor:'#ffffff',pinBorder:'#cccccc',eligible:['T1','T2'],desc:'T1 and T2 available'},
-  {id:'blue',  label:'Blue pin',  pinColor:'#4a90d9',pinBorder:'#2a6ab0',eligible:['T1','T2','T3'],desc:'T1, T2 and T3 available'},
-  {id:'green', label:'Green pin', pinColor:'#5aaf78',pinBorder:'#3a8058',eligible:['T2','T3','T4','T5'],desc:'T2, T3, T4 and T5 available'},
+  {id:'yellow',label:'Yellow pin',pinColor:'#f5d020',pinBorder:'#b09800',odds:{T1:100}},
+  {id:'white', label:'White pin', pinColor:'#ffffff',pinBorder:'#cccccc',odds:{T1:20,T2:80}},
+  {id:'blue',  label:'Blue pin',  pinColor:'#4a90d9',pinBorder:'#2a6ab0',odds:{T2:30,T3:70}},
+  {id:'green', label:'Green pin', pinColor:'#5aaf78',pinBorder:'#3a8058',odds:{T3:55,T4:40,T5:5}},
+  {id:'red',   label:'Red pin',   pinColor:'#e05555',pinBorder:'#a83030',odds:{T4:70,T5:30}},
+  {id:'gold',  label:'Gold pin',  pinColor:'#d4a017',pinBorder:'#8a6806',odds:{T5:100}},
 ];
+WHEEL_PINS.forEach(p=>{p.eligible=Object.keys(p.odds);});
+function wheelUpdateSpinButton(){
+  const btn=document.getElementById('wheel-spin-btn');if(!btn||wheelSpinning)return;
+  const bal=pinBalance(wheelActivePin);btn.disabled=bal<1;btn.style.opacity=bal<1?'0.55':'1';
+  btn.textContent=bal<1?'No '+pinName(wheelActivePin)+' pins':'Spin · 1 '+pinName(wheelActivePin)+' pin';
+}
 let wheelActivePin=LS('lt2_wheel_pin')||'yellow';
 let wheelSpinning=false,wheelAngle=0;
 
 function wheelBuildArcs(){
-  const total=WHEEL_ALL.reduce((s,seg)=>s+seg.weight,0);let cursor=0;
-  return WHEEL_ALL.map(seg=>{const start=cursor/total*Math.PI*2;cursor+=seg.weight;const end=cursor/total*Math.PI*2;return{...seg,start,end,span:end-start};});
+  const pin=WHEEL_PINS.find(p=>p.id===wheelActivePin)||WHEEL_PINS[0];
+  const pool=WHEEL_ALL.filter(seg=>pin.odds[seg.name]).map(seg=>({...seg,weight:pin.odds[seg.name]}));
+  const total=pool.reduce((s,seg)=>s+seg.weight,0);let cursor=0;
+  return pool.map(seg=>{const start=cursor/total*Math.PI*2;cursor+=seg.weight;const end=cursor/total*Math.PI*2;return{...seg,start,end,span:end-start};});
 }
-const WHEEL_ARCS=wheelBuildArcs();
 
 function wheelPickWinner(){
-  const pin=WHEEL_PINS.find(p=>p.id===wheelActivePin);
-  const pool=WHEEL_ALL.filter(s=>pin.eligible.includes(s.name));
+  const pool=wheelBuildArcs();
   const total=pool.reduce((s,seg)=>s+seg.weight,0);let r=Math.random()*total;
   for(const seg of pool){r-=seg.weight;if(r<=0)return seg.name;}
   return pool[pool.length-1].name;
 }
 function wheelTargetAngle(winnerName){
-  const arcIdx=WHEEL_ARCS.findIndex(a=>a.name===winnerName);
-  const arc=WHEEL_ARCS[arcIdx];const margin=arc.span*0.04;
-  let t;const nearMiss=Math.random()<0.35&&arc.span>0.3;
+  const arcs=wheelBuildArcs();
+  const arc=arcs.find(a=>a.name===winnerName);const margin=arc.span*0.04;
+  let t;const nearMiss=arcs.length>1&&Math.random()<0.35&&arc.span>0.3;
   if(nearMiss){t=Math.random()<0.5?margin/arc.span+Math.random()*0.06:1-margin/arc.span-Math.random()*0.06;}
   else{t=0.1+Math.random()*0.8;}
-  return{angle:-(arc.start+t*arc.span),nearMiss,seg:WHEEL_ALL[arcIdx]};
+  return{angle:-(arc.start+t*arc.span),nearMiss,seg:arc};
 }
 function wheelDraw(offset){
   const canvas=document.getElementById('wheel-canvas');if(!canvas)return;
   const ctx=canvas.getContext('2d');const W=canvas.width,H=canvas.height,cx=W/2,cy=H/2,R=W/2-6;
   ctx.clearRect(0,0,W,H);
   const pin=WHEEL_PINS.find(p=>p.id===wheelActivePin);const active=new Set(pin.eligible);
-  WHEEL_ARCS.forEach(arc=>{
+  wheelBuildArcs().forEach(arc=>{
     const a0=arc.start+offset-Math.PI/2,a1=arc.end+offset-Math.PI/2,mid=(a0+a1)/2;
     const isActive=active.has(arc.name);
     ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,R,a0,a1);ctx.closePath();
@@ -2306,7 +2410,7 @@ function wheelDraw(offset){
       ctx.fillStyle=isActive?arc.textColor:'#4a4a45';
       ctx.font=`bold ${Math.max(11,Math.min(18,R*arc.span*0.44))}px 'DM Sans',sans-serif`;
       ctx.fillText(arc.name,lr,0);
-      if(arc.span>0.32&&isActive){ctx.font=`${Math.max(9,Math.min(12,R*arc.span*0.28))}px 'DM Mono',monospace`;ctx.globalAlpha=0.7;ctx.fillText(arc.weight+'%',lr,Math.max(11,R*arc.span*0.18));}
+      if(arc.span>0.32&&isActive){ctx.font=`${Math.max(9,Math.min(12,R*arc.span*0.28))}px 'DM Mono',monospace`;ctx.globalAlpha=1;ctx.fillText(arc.weight+'%',lr,Math.max(11,R*arc.span*0.18));}
       ctx.globalAlpha=1;ctx.restore();
     }
   });
@@ -2322,7 +2426,9 @@ function wheelNearMissEffect(winnerColor){
   let pulses=0;const pulse=setInterval(()=>{ring.style.opacity=ring.style.opacity==='1'?'0.2':'1';if(++pulses>=5){clearInterval(pulse);ring.style.opacity='0';ring.style.borderColor='transparent';}},120);
 }
 function wheelSpin(){
-  if(wheelSpinning)return;wheelSpinning=true;
+  if(wheelSpinning)return;
+  if(pinBalance(wheelActivePin)<1){showNotify('No '+wheelActivePin+' pins — earn one first');return;}
+  const spent=addPinEntry(wheelActivePin,-1,'spin','Spin');savePins();wheelSpinning=true;
   const btn=document.getElementById('wheel-spin-btn');if(btn){btn.disabled=true;btn.textContent='Spinning…';}
   document.getElementById('wheel-result').innerHTML=`<div style="font-size:13px;color:var(--text3)">…</div>`;
   const winnerName=wheelPickWinner();const{angle:targetAngle,nearMiss,seg}=wheelTargetAngle(winnerName);
@@ -2337,7 +2443,7 @@ function wheelSpin(){
     if(nearMiss&&!nearMissFired&&t>0.82){nearMissFired=true;wheelNearMissEffect(seg.color);}
     if(t<1){requestAnimationFrame(frame);return;}
     wheelAngle=a0+totalDelta;wheelDraw(wheelAngle);wheelSpinning=false;
-    if(btn){btn.disabled=false;btn.textContent='Spin again';}
+    spent.label='Won '+seg.name+' · '+seg.reward;savePins();
     const res=document.getElementById('wheel-result');
     if(res){res.innerHTML=`
       <div style="font-size:12px;color:var(--text3);margin-bottom:8px">Result</div>
@@ -2353,9 +2459,10 @@ function wheelSpin(){
   requestAnimationFrame(frame);
 }
 function wheelSetPin(id){
+  if(wheelSpinning)return;
   wheelActivePin=id;LSS('lt2_wheel_pin',id);wheelRenderPins();wheelDrawStatic();
   document.getElementById('wheel-result').innerHTML=`<div style="font-size:13px;color:var(--text3)">Pin changed — ready to spin</div>`;
-  const btn=document.getElementById('wheel-spin-btn');if(btn)btn.textContent='Spin';
+  wheelUpdateSpinButton();
 }
 function wheelRenderPins(){
   const el=document.getElementById('wheel-pin-list');if(!el)return;
@@ -2367,11 +2474,11 @@ function wheelRenderPins(){
         ${isActive?`<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l3 3 5-5" stroke="${pin.pinBorder}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`:''}
       </div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:3px">${pin.label}</div>
+        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:3px">${pin.label} <span class="pin-count">× ${pinBalance(pin.id)}</span></div>
         <div style="display:flex;flex-direction:column;gap:4px">
           ${eligibleSegs.map(s=>`<div style="display:flex;align-items:center;gap:8px">
             <div style="width:9px;height:9px;border-radius:50%;background:${s.color};flex-shrink:0"></div>
-            <span style="font-size:12px;color:var(--text2);font-weight:500">${s.name}</span>
+            <span style="font-size:12px;color:var(--text2);font-weight:500;white-space:nowrap">${s.name} · ${pin.odds[s.name]}%</span>
             
             <span style="font-size:12px;color:var(--text2)">${s.reward}</span>
           </div>`).join('')}
@@ -2682,10 +2789,10 @@ restoreTimerState();
     if(!TEST&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))return;
     var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',TN='life_tracker_data',U='default';
     if(TEST&&TEST.S)S=TEST.S;
-    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit'];
-    var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1};            // stored one row per record
+    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins'];
+    var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
-    var DEBOUNCE={lt2_goals:4000,lt2_history:8000,lt2_hlog:3000,lt2_timers:15000,bp_sit:15000};
+    var DEBOUNCE={lt2_goals:4000,lt2_history:8000,lt2_hlog:3000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
     var DEFAULT_DEBOUNCE=2500,TOMB='x',HKEY='lt_sync_hashes',WKEY='lt_sync_wm',VKEY='lt_sync_ver',PULL_GAP=20000;
     var pending={},lastRaw={},hashes={},wm='',askedSecret=false,lastPull=0,pulling=false,hashSaveT=null;
     var _set=Storage.prototype.setItem;
@@ -2729,9 +2836,9 @@ restoreTimerState();
         Object.keys(v).forEach(function(d){var day=v[d]||{},t={},n=0;Object.keys(day).forEach(function(h){if(day[h]===true){t[h]=true;n++;}});if(n)o['lt2_hlog#'+d]=t;});
         return o;
       }
-      if(k==='lt2_history'&&Array.isArray(v)){
+      if((k==='lt2_history'||k==='lt2_pins')&&Array.isArray(v)){
         var by={};v.forEach(function(e){var m=month(e);(by[m]=by[m]||[]).push(e);});
-        Object.keys(by).forEach(function(m){o['lt2_history#'+m]=by[m];});return o;
+        Object.keys(by).forEach(function(m){o[k+'#'+m]=by[m];});return o;
       }
       o[k]=v;return o;
     }
@@ -2754,9 +2861,9 @@ restoreTimerState();
         items.forEach(function(it){var d=it.rk.slice('lt2_hlog#'.length);if(it.tomb)delete o[d];else o[d]=it.val;});
         return o;
       }
-      if(lk==='lt2_history'){
+      if(lk==='lt2_history'||lk==='lt2_pins'){
         var h=Array.isArray(cur)?cur:[],touched={};
-        items.forEach(function(it){touched[it.rk.slice('lt2_history#'.length)]=it;});
+        items.forEach(function(it){touched[it.rk.slice(lk.length+1)]=it;});
         var keep=h.filter(function(e){return !touched[month(e)];}),add=[];
         Object.keys(touched).forEach(function(m){if(!touched[m].tomb&&Array.isArray(touched[m].val))add=add.concat(touched[m].val);});
         return keep.concat(add).map(function(e,n){return{e:e,n:n};}).sort(function(a,b){var ma=month(a.e),mb=month(b.e);return ma<mb?-1:ma>mb?1:a.n-b.n;}).map(function(x){return x.e;});
@@ -2836,6 +2943,7 @@ restoreTimerState();
         timers=LS('lt2_timers')||{};
         history=LS('lt2_history')||[];
         woops=LS('lt2_woops')||[];
+        pins=LS('lt2_pins')||[];
         sprintDur=LS('lt2_dur')||5;
         wheelActivePin=LS('lt2_wheel_pin')||'yellow';
         const hlog=LS('lt2_hlog')||{};const td=hlog[TODAY]||{};habits.forEach(h=>{h.done=!!(td[h.id]);});
@@ -2852,6 +2960,7 @@ restoreTimerState();
         if(typeof wheelDrawStatic==='function')wheelDrawStatic();
         if(typeof wheelRenderPins==='function')wheelRenderPins();
         if(typeof wheelTableRender==='function')wheelTableRender();
+        if(typeof renderPinWallet==='function'){renderPinWallet();wheelUpdateSpinButton();}
         if(typeof bpRenderAll==='function')bpRenderAll();
         if(typeof restoreTimerState==='function')restoreTimerState();
       }catch(e){}
