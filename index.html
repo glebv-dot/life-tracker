@@ -765,6 +765,7 @@ let woops=LS('lt2_woops')||[];
 
 // ── PIN WALLET ──  balances are the sum of a ledger: {id,date,ts,pin,delta,why,label,key?}
 let pins=LS('lt2_pins')||[];
+let habitGoalMap={};   // last seen streak goal per habit, to spot changes
 const PIN_ORDER=['yellow','white','blue','green','red','gold'];
 const PIN_UPGRADE={yellow:'white',white:'blue',blue:'green',green:'red'};
 const PIN_MIN_STREAK=7,PIN_MIN_STOPWATCH=300;
@@ -808,6 +809,13 @@ function syncStreakPins(h){
   const start=habitRunStart(h.id);
   if(keys().some(k=>pinKeyNet(k)>0&&k.slice(prefix.length)>=start))return;   // this run was already rewarded
   earnPin('red','streak',h.name+' · '+goal+' days',prefix+start,{need:goal});
+}
+function currentGoalMap(){const m={};habits.forEach(h=>{m[h.id]=effectiveHabitGoal(h);});return m;}
+function resetGoalBaseline(){habitGoalMap=currentGoalMap();}
+// A goal can change by hand, by linking a step, or by editing dates; all of those end in saveAll()
+function checkGoalChanges(){
+  const now=currentGoalMap(),changed=habits.filter(h=>habitGoalMap[h.id]!==now[h.id]);
+  habitGoalMap=now;changed.forEach(syncStreakPins);
 }
 function claimPin(pin,cid){
   const c=PIN_CLAIMS[pin].find(x=>x.id===cid);if(!c)return;
@@ -855,7 +863,7 @@ let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
 
-function saveAll(){LSS('lt2_goals',goals);LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);}
+function saveAll(){LSS('lt2_goals',goals);LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();}
 
 function toggleNodeDates(id){
   nodeDateState[id]=!nodeDateState[id];
@@ -2494,6 +2502,7 @@ function wheelRenderPins(){
 
 fwRenderList();
 applyTagsCollapsed();
+resetGoalBaseline();
 switchTab('goals');
 
 
@@ -2948,6 +2957,7 @@ restoreTimerState();
         history=LS('lt2_history')||[];
         woops=LS('lt2_woops')||[];
         pins=LS('lt2_pins')||[];
+        if(typeof resetGoalBaseline==='function')resetGoalBaseline();
         sprintDur=LS('lt2_dur')||5;
         wheelActivePin=LS('lt2_wheel_pin')||'yellow';
         const hlog=LS('lt2_hlog')||{};const td=hlog[TODAY]||{};habits.forEach(h=>{h.done=!!(td[h.id]);});
