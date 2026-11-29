@@ -222,9 +222,9 @@ textarea.inp{resize:none;line-height:1.6}
 .p-dot.done{background:var(--accent);border-color:var(--accent)}
 .p-dot.done::after{content:'✓';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:white;font-weight:700}
 .p-dot.act{border-color:var(--accent);background:var(--accent-dim)}
-.p-name{flex:1 1 160px;min-width:min(130px,100%);overflow-wrap:break-word;font-size:15px;font-weight:500;color:var(--text);line-height:1.3}
+.p-name{flex:1 1 7em;min-width:auto;max-width:100%;overflow-wrap:break-word;font-size:15px;font-weight:500;color:var(--text);line-height:1.3}
 .p-name.done{color:var(--text3);text-decoration:line-through}
-.p-acts{display:flex;gap:4px;align-items:center;flex-shrink:0;margin-left:auto}
+.p-acts{display:flex;gap:2px;align-items:center;flex-shrink:0;margin-left:auto}
 .p-acts .btn-xs,.p-acts .date-toggle,.drag-handle{min-width:34px;min-height:34px;padding:6px 9px;display:inline-flex;align-items:center;justify-content:center}
 .p-acts .btn-xs{font-size:14px}
 .drag-handle{border:0;background:transparent;color:var(--text3);border-radius:9px;font-size:17px;font-weight:700;line-height:1;cursor:grab;touch-action:none;flex-shrink:0}
@@ -234,6 +234,11 @@ textarea.inp{resize:none;line-height:1.6}
 .p-sp-badge{font-size:11px;padding:2px 9px;border-radius:var(--radius-pill);background:var(--accent);color:white;flex-shrink:0;font-weight:600}
 .p-date-badge{font-size:10px;padding:2px 8px;border-radius:var(--radius-pill);background:var(--bg3);color:var(--text3);flex-shrink:0;border:1px solid var(--border)}
 .p-date-badge.has-date{color:var(--accent-d);border-color:var(--accent-mid);background:var(--accent-dim)}
+.p-menu{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;padding:0 12px 6px 40px}
+.p-menu-btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:30px;font-size:14px;font-weight:700;color:var(--text2);background:var(--bg2);border-radius:9px}
+.p-menu-btn.on{background:var(--accent-dim);color:var(--accent-d)}
+.p-menu-btn.danger{color:var(--peach-text)}
+.p-menu-btn:focus-visible{outline:2px solid var(--accent-d)}
 .p-tags{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding-left:72px;margin-top:-2px;cursor:pointer}
 .p-tagchip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;line-height:1.2;padding:2px 7px;border-radius:var(--radius-pill);border:1px solid var(--tag-color,var(--border2));background:color-mix(in srgb,var(--tag-color,var(--accent)) 12%,var(--bg1));color:var(--text2)}
 .p-habit,.h-links{flex:1 1 100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
@@ -264,16 +269,17 @@ textarea.inp{resize:none;line-height:1.6}
 .date-toggle.has{color:var(--accent-d)}
 
 @media(max-width:480px){
-  .p-row{gap:7px;padding:10px 8px}
-  .p-acts{width:100%;padding-left:38px;justify-content:flex-end}
+  .p-row{gap:5px;padding:8px 4px}
+  .p-acts{gap:0}
+  .drag-handle{min-width:24px;padding:6px 2px}
   .p-kids{padding-left:12px;margin-left:6px}
   .share-word{display:none}
-  .p-tags{padding-left:62px}
   .node-tags,.node-habit{padding-left:20px}
-  .p-habit{padding-left:62px}
-  .p-acts{flex-wrap:wrap;padding-left:0;gap:1px}
-  .p-acts .btn-xs,.p-acts .date-toggle{min-width:28px;padding:6px 2px}
-  .p-name{flex-basis:110px;min-width:min(100px,100%)}
+  .p-acts .btn-xs{min-width:26px;padding:6px 1px}
+  .p-acts .p-fold{min-width:20px}
+  .p-name{flex-basis:5em}
+  .p-tags,.p-habit{padding-left:52px}
+  .p-menu{padding:0 4px 6px 8px}
 }
 
 /* FOCUS / SPRINT */
@@ -863,6 +869,7 @@ let ganttCollapsed=!!LS('lt2_gantt_collapsed');
 let nodeTagState={};
 let nodeHabitState={};
 let nodeShareState={};
+let menusOpen=!!LS('lt2_step_menus_open');
 let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
@@ -1711,6 +1718,16 @@ function nodeHabitPicker(node){
   }
   return`<select class="inp habit-select" aria-label="Habit for ${esc(node.name)}" onchange="linkNodeHabit('${node.id}',this.value)">${opts}</select>${info}`;
 }
+// ⋯ is one switch: it shows the less-used icons on every step of every goal until tapped again
+function toggleNodeMenus(btn){
+  const node=btn&&btn.closest('.p-node'),ref=node&&{id:node.dataset.nodeId,parent:node.dataset.parentId,top:node.getBoundingClientRect().top};
+  menusOpen=!menusOpen;LSS('lt2_step_menus_open',menusOpen);
+  if(!menusOpen){nodeDateState={};nodeTagState={};nodeHabitState={};Object.keys(nodeShareState).forEach(k=>{if(!k.startsWith('goal/'))delete nodeShareState[k];});}
+  renderGoalContent();
+  // keep the tapped row where it was while the rows above change height
+  const again=ref&&document.querySelector('.p-node[data-node-id="'+ref.id+'"][data-parent-id="'+ref.parent+'"]');
+  if(again)window.scrollBy(0,again.getBoundingClientRect().top-ref.top);
+}
 function renderPNode(node,depth,parentId){
   const sel=activeStepId===node.id;const hasC=node.children.length>0;
   const t=timers[node.id];const totalSp=(t?t.done:0)+countChildSp(node);
@@ -1722,7 +1739,7 @@ function renderPNode(node,depth,parentId){
   const dOpen=nodeDateState[node.id]||false;
   const tOpen=nodeTagState[node.id]||false;const chips=nodeTagChips(node);
   const hOpen=nodeHabitState[node.id]||false;const habitChip=nodeHabitChip(node);
-  const shareKey=parentId+'/'+node.id,sOpen=nodeShareState[shareKey]||false;const shareChip=nodeShareChip(node,parentId);
+  const shareKey=parentId+'/'+node.id,mOpen=menusOpen,sOpen=nodeShareState[shareKey]||false;const shareChip=nodeShareChip(node,parentId);
 
   return`<div class="p-node" data-node-id="${node.id}" data-parent-id="${parentId}">
     <div class="p-row${sel?' sel':''}">
@@ -1732,15 +1749,18 @@ function renderPNode(node,depth,parentId){
     ${deadlineBadge}
     ${totalSp>0?`<span class="p-sp-badge">${totalSp}SP</span>`:''}
     <div class="p-acts">
-      <button class="date-toggle${dOpen?' open':''}${hasAnyDate?' has':''}" onclick="toggleNodeDates('${node.id}')" title="Toggle timeline" aria-label="Toggle timeline for ${esc(node.name)}"><i class="timeline-icon">◷</i></button>
-      ${hasC?`<button class="btn btn-ghost btn-xs" onclick="toggleCollapse('${node.id}')" style="font-size:11px">${node.collapsed?'▸':'▾'}</button>`:''}
-      <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent)':'var(--text3)'}">DF</button>
-      <button class="btn btn-ghost btn-xs" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}" style="color:${chips||tOpen?'var(--accent)':'var(--text3)'}">#</button>
-      <button class="btn btn-ghost btn-xs" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}" aria-expanded="${hOpen}" style="color:${habitChip||hOpen?'var(--accent-d)':'var(--text3)'}">↻</button>
-      <button class="btn btn-ghost btn-xs" onclick="toggleNodeSharePicker('${shareKey}')" title="Also include elsewhere" aria-label="Share ${esc(node.name)} with another goal" aria-expanded="${sOpen}" style="color:${shareChip||sOpen?'var(--accent-d)':'var(--text3)'}">⇄</button>
-      <button class="btn btn-ghost btn-xs" onclick="showInline(this)">+</button>
-      <button class="btn btn-danger btn-xs" onclick="removeNode('${node.id}',this)">×</button>
+      ${hasC?`<button class="btn btn-ghost btn-xs p-fold" onclick="toggleCollapse('${node.id}')" style="font-size:11px" aria-label="${node.collapsed?'Expand':'Collapse'} ${esc(node.name)}">${node.collapsed?'▸':'▾'}</button>`:''}
+      <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent-d)':'var(--text3)'}" title="Daily focus">DF</button>
+      <button class="btn btn-ghost btn-xs" onclick="showInline(this)" title="Add sub-step" aria-label="Add a sub-step to ${esc(node.name)}">+</button>
+      <button class="btn btn-ghost btn-xs p-more" onclick="toggleNodeMenus(this)" title="${mOpen?'Hide':'Show'} extra icons on all steps" aria-label="${mOpen?'Hide':'Show'} extra actions on all steps" aria-expanded="${mOpen}" style="color:${mOpen?'var(--accent-d)':'var(--text3)'}">⋯</button>
     </div>${chips?`<div class="p-tags" onclick="toggleNodeTagPicker('${node.id}')">${chips}</div>`:''}${habitChip}${shareChip}</div>
+    ${mOpen?`<div class="p-menu">
+      <button class="p-menu-btn${dOpen?' on':''}" onclick="toggleNodeDates('${node.id}')" title="Dates" aria-label="Dates for ${esc(node.name)}">◷</button>
+      <button class="p-menu-btn${tOpen?' on':''}" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}">#</button>
+      <button class="p-menu-btn${hOpen?' on':''}" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}">↻</button>
+      <button class="p-menu-btn${sOpen?' on':''}" onclick="toggleNodeSharePicker('${shareKey}')" title="Include elsewhere" aria-label="Include ${esc(node.name)} elsewhere">⇄</button>
+      <button class="p-menu-btn danger" onclick="removeNode('${node.id}',this)" title="Delete" aria-label="Delete ${esc(node.name)}">×</button>
+    </div>`:''}
     <div class="node-habit${sOpen?' open':''}">${sOpen?nodeSharePicker(node,parentId):''}</div>
     <div class="node-habit${hOpen?' open':''}">${hOpen?nodeHabitPicker(node):''}</div>
     <div class="node-tags${tOpen?' open':''}">${tOpen?nodeTagPicker(node):''}</div>
