@@ -769,7 +769,7 @@ let habitGoalMap={};   // last seen streak goal per habit, to spot changes
 const PIN_ORDER=['yellow','white','blue','green','red','gold'];
 const PIN_UPGRADE={yellow:'white',white:'blue',blue:'green',green:'red'};
 const PIN_MIN_STREAK=7,PIN_MIN_STOPWATCH=300;
-const PIN_EARN={yellow:'Finished sprint · 10 push-ups · posture',white:'30 min of silence · or 2 Yellow',blue:'Devices compliance day · or 2 White',green:'First-level step of a goal done · or 2 Blue',red:'Habit streak goal reached (7+ days) · or 2 Green',gold:'Every first-level step of a goal done'};
+const PIN_EARN={yellow:'Finished sprint · 10 push-ups · posture',white:'30 min of silence · or 2 Yellow',blue:'Devices compliance day · or 2 White',green:'First-level step of a goal done · or 2 Blue',red:'Habit streak goal reached (7+ days) · or 2 Green',gold:'Whole goal finished: every step and sub-step done'};
 const PIN_CLAIMS={yellow:[{id:'pushups',label:'10 push-ups'},{id:'posture',label:'Posture'}],white:[{id:'silence',label:'30 min silence'}],blue:[{id:'devices',label:'Compliance day',daily:true}]};
 const pinName=p=>p[0].toUpperCase()+p.slice(1);
 function pinBalance(p){return pins.reduce((t,e)=>t+(e.pin===p?e.delta:0),0);}
@@ -788,10 +788,11 @@ function revokePin(key){
   addPinEntry(e.pin,-1,'revoke','Taken back: '+e.label,{key});savePins();
 }
 function syncMilestonePins(nodeId){
-  const g=goals.find(x=>x.children.some(c=>c.id===nodeId));if(!g)return;
-  const n=g.children.find(c=>c.id===nodeId);
-  if(n.done)earnPin('green','milestone',n.name,'ms:'+n.id);else revokePin('ms:'+n.id);
-  if(g.children.every(c=>c.done))earnPin('gold','goal',g.name,'gold:'+g.id);else revokePin('gold:'+g.id);
+  const g=goals.find(x=>findNode(nodeId,x.children));if(!g)return;
+  const n=g.children.find(c=>c.id===nodeId);   // only first-level steps are milestones
+  if(n){if(n.done)earnPin('green','milestone',n.name,'ms:'+n.id);else revokePin('ms:'+n.id);}
+  // Gold needs the whole goal finished: every step and sub-step at every depth
+  if(countDone(g.children)===countNodes(g.children))earnPin('gold','goal',g.name,'gold:'+g.id);else revokePin('gold:'+g.id);
 }
 function habitRunStart(hid){
   const st=getHabitStreak(hid);if(!st)return null;
