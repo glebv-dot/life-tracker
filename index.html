@@ -381,14 +381,20 @@ textarea.inp{resize:none;line-height:1.6}
 ::-webkit-scrollbar-thumb{background:var(--bg3);border-radius:2px}
 
 /* WHEEL */
-.pin-row{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border)}
-.pin-dot{width:22px;height:22px;border-radius:50%;border:2.5px solid;flex-shrink:0;margin-top:1px;box-shadow:0 1px 4px var(--shadow2)}
-.pin-info{flex:1;min-width:0}
+.pin-row{padding:6px 8px;border-bottom:1px solid var(--border)}
+.pin-row.on{background:var(--accent-dim);border-radius:var(--radius-sm);outline:1.5px solid var(--accent-mid)}
+.pin-select{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;cursor:pointer;padding:3px 0}
+.pin-select:focus-visible{outline:2px solid var(--accent-d);border-radius:8px}
+.pin-detail{padding:6px 0 2px 32px}
+.pin-prize{display:flex;align-items:baseline;gap:7px;font-size:12px;color:var(--text);line-height:1.5}
+.pin-prize span{width:8px;height:8px;border-radius:50%;flex-shrink:0;align-self:center}
+.pin-prize b{font-family:var(--mono);min-width:38px}
+.pin-dot{width:22px;height:22px;border-radius:50%;border:2.5px solid;flex-shrink:0;box-shadow:0 1px 4px var(--shadow2)}
 .pin-title{font-size:15px;font-weight:700;color:var(--text);display:flex;align-items:baseline;gap:8px}
 .pin-count{font-family:var(--mono);font-size:14px;font-weight:700;color:var(--text)}
 .pin-earn{font-size:11px;color:var(--text2);line-height:1.4;margin-top:2px}
-.pin-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-.pin-btn{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;font-weight:600;color:var(--accent-d);border:1.5px solid var(--accent-mid);background:var(--accent-dim);border-radius:var(--radius-pill);padding:6px 11px}
+.pin-btns{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0 2px 32px}
+.pin-btn{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;font-weight:600;color:var(--accent-d);border:1.5px solid var(--accent-mid);background:var(--accent-dim);border-radius:var(--radius-pill);padding:4px 10px}
 .pin-btn.trade{color:var(--text);border-color:var(--border2);background:var(--bg2)}
 .pin-btn:disabled{opacity:.45;cursor:default}
 .pin-btn:focus-visible{outline:2px solid var(--accent-d)}
@@ -400,9 +406,6 @@ textarea.inp{resize:none;line-height:1.6}
 .pin-log b{color:var(--text);white-space:nowrap}
 .pin-log span{flex:1;min-width:0;overflow-wrap:break-word}
 .pin-log em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--text3);white-space:nowrap}
-.wheel-pin-row{display:flex;align-items:flex-start;gap:14px;padding:14px;border-radius:var(--radius-sm);cursor:pointer;transition:background .12s;margin-bottom:4px}
-.wheel-pin-row:hover{background:var(--bg2)}
-.wheel-pin-row.on{background:var(--accent-dim);outline:1.5px solid var(--accent-mid);border-radius:var(--radius-sm)}
 
 /* BOREDOM */
 .bp-phase{background:var(--bg1);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:12px;box-shadow:0 2px 12px var(--shadow)}
@@ -582,7 +585,6 @@ textarea.inp{resize:none;line-height:1.6}
     <div class="page-title">Wheel</div>
   </div>
   <div class="sec">
-    <div class="card"><div class="card-label">Pin wallet</div><div id="pin-wallet"></div></div>
     <div class="card" style="text-align:center;padding-bottom:20px">
       <div style="position:relative;display:inline-block;margin:0 auto 16px">
         <canvas id="wheel-canvas" width="300" height="300" style="display:block;border-radius:50%;box-shadow:0 6px 28px var(--shadow2)"></canvas>
@@ -597,14 +599,11 @@ textarea.inp{resize:none;line-height:1.6}
         <div id="wheel-flash-ring" style="position:absolute;inset:-6px;border-radius:50%;border:4px solid transparent;pointer-events:none;transition:border-color .15s,opacity .2s;opacity:0"></div>
       </div>
       <div id="wheel-result" style="min-height:54px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;margin-bottom:18px">
-        <div style="font-size:13px;color:var(--text3)">Select a pin mode below and spin</div>
+        <div style="font-size:13px;color:var(--text3)">Pick a pin below, then spin</div>
       </div>
       <button class="btn btn-purple" id="wheel-spin-btn" onclick="wheelSpin()" style="font-size:16px;padding:14px 52px;border-radius:var(--radius-pill)">Spin</button>
     </div>
-    <div class="card">
-      <div class="card-label">Pin mode</div>
-      <div id="wheel-pin-list"></div>
-    </div>
+    <div class="card"><div class="card-label">Pins — tap one to spin with it</div><div id="pin-wallet"></div></div>
     <div class="card">
       <div class="card-label" style="justify-content:space-between;margin-bottom:10px">
         <span>Custom Table</span>
@@ -780,7 +779,7 @@ const pinName=p=>p[0].toUpperCase()+p.slice(1);
 function pinBalance(p){return pins.reduce((t,e)=>t+(e.pin===p?e.delta:0),0);}
 function pinKeyNet(key){return pins.reduce((t,e)=>t+(e.key===key?e.delta:0),0);}
 function addPinEntry(pin,delta,why,label,extra){const e=Object.assign({id:uid(),date:fmtDate(),ts:Date.now(),pin,delta,why,label},extra||{});pins.push(e);return e;}
-function savePins(){LSS('lt2_pins',pins);renderPinWallet();wheelRenderPins();wheelUpdateSpinButton();}
+function savePins(){LSS('lt2_pins',pins);renderPinWallet();wheelUpdateSpinButton();}
 // A key makes an award happen once; revoking and re-earning it nets out, so untick/re-tick can't farm pins
 function earnPin(pin,why,label,key,extra){
   if(key&&pinKeyNet(key)>0)return false;
@@ -847,8 +846,13 @@ function renderPinWallet(){
     const info=WHEEL_PINS.find(x=>x.id===p),bal=pinBalance(p),up=PIN_UPGRADE[p];
     const claims=(PIN_CLAIMS[p]||[]).map(c=>{const done=c.daily&&pinKeyNet('claim:'+c.id+':'+TODAY)>0;return`<button class="pin-btn" onclick="claimPin('${p}','${c.id}')"${done?' disabled':''}>${done?'✓ ':'+ '}${c.label}</button>`;}).join('');
     const trade=up?`<button class="pin-btn trade" onclick="exchangePins('${p}')"${bal<2?' disabled':''}>2 → 1 ${pinName(up)}</button>`:'';
-    return`<div class="pin-row" data-pin="${p}"><span class="pin-dot" style="background:${info.pinColor};border-color:${info.pinBorder}"></span>
-      <div class="pin-info"><div class="pin-title">${pinName(p)}<span class="pin-count">× ${bal}</span></div><div class="pin-earn">${PIN_EARN[p]}</div>${claims||trade?`<div class="pin-btns">${claims}${trade}</div>`:''}</div></div>`;
+    const on=p===wheelActivePin;
+    const prizes=WHEEL_ALL.filter(seg=>info.odds[seg.name]).map(seg=>`<div class="pin-prize"><span style="background:${seg.color}"></span><b>${info.odds[seg.name]}%</b>${esc(seg.reward)}</div>`).join('');
+    return`<div class="pin-row${on?' on':''}" data-pin="${p}">
+      <button class="pin-select" onclick="wheelSetPin('${p}')" aria-pressed="${on}" aria-label="Spin with ${pinName(p)}, you have ${bal}"><span class="pin-dot" style="background:${info.pinColor};border-color:${info.pinBorder}"></span><span class="pin-title">${pinName(p)}<span class="pin-count">× ${bal}</span></span></button>
+      ${claims||trade?`<div class="pin-btns">${claims}${trade}</div>`:''}
+      ${on?`<div class="pin-detail">${prizes}<div class="pin-earn">Earn: ${PIN_EARN[p]}</div></div>`:''}
+    </div>`;
   }).join('');
   const recent=pins.slice(-6).reverse().map(e=>`<div class="pin-log"><b>${e.delta>0?'+':'−'}${Math.abs(e.delta)} ${pinName(e.pin)}</b><span>${esc(e.label||e.why)}</span><em>${isoToDMY(e.date).slice(0,5)}</em></div>`).join('');
   const body=(recent||'<div class="pin-earn">No pins yet. Finish a sprint to earn your first Yellow.</div>')+(lastUndoablePin()?'<button class="pin-btn pin-undo" onclick="undoLastPin()">Undo last claim / trade</button>':'');
@@ -977,7 +981,7 @@ function switchTab(t){
   if(t==='habits'){renderHabits();renderHeatmap();renderCompound();}
   if(t==='history'){renderCalendar();renderHistory();}
   if(t==='fw')fwRenderList();
-  if(t==='wheel'){wheelDrawStatic();wheelRenderPins();wheelTableRender();renderPinWallet();wheelUpdateSpinButton();}
+  if(t==='wheel'){wheelDrawStatic();wheelTableRender();renderPinWallet();wheelUpdateSpinButton();}
   if(t==='boredom')bpRenderAll();
 }
 
@@ -2576,32 +2580,9 @@ function wheelSpin(){
 }
 function wheelSetPin(id){
   if(wheelSpinning)return;
-  wheelActivePin=id;LSS('lt2_wheel_pin',id);wheelRenderPins();wheelDrawStatic();
+  wheelActivePin=id;LSS('lt2_wheel_pin',id);renderPinWallet();wheelDrawStatic();
   document.getElementById('wheel-result').innerHTML=`<div style="font-size:13px;color:var(--text3)">Pin changed — ready to spin</div>`;
   wheelUpdateSpinButton();
-}
-function wheelRenderPins(){
-  const el=document.getElementById('wheel-pin-list');if(!el)return;
-  el.innerHTML=WHEEL_PINS.map(pin=>{
-    const isActive=pin.id===wheelActivePin;
-    const eligibleSegs=WHEEL_ALL.filter(s=>pin.eligible.includes(s.name));
-    return`<div onclick="wheelSetPin('${pin.id}')" class="wheel-pin-row${isActive?' on':''}">
-      <div style="flex-shrink:0;width:28px;height:28px;border-radius:50%;background:${pin.pinColor};border:2.5px solid ${pin.pinBorder};box-shadow:0 2px 6px rgba(0,0,0,0.15);display:flex;align-items:center;justify-content:center;margin-top:2px">
-        ${isActive?`<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l3 3 5-5" stroke="${pin.pinBorder}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`:''}
-      </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:3px">${pin.label} <span class="pin-count">× ${pinBalance(pin.id)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:4px">
-          ${eligibleSegs.map(s=>`<div style="display:flex;align-items:center;gap:8px">
-            <div style="width:9px;height:9px;border-radius:50%;background:${s.color};flex-shrink:0"></div>
-            <span style="font-size:12px;color:var(--text2);font-weight:500;white-space:nowrap">${s.name} · ${pin.odds[s.name]}%</span>
-            
-            <span style="font-size:12px;color:var(--text2)">${s.reward}</span>
-          </div>`).join('')}
-        </div>
-      </div>
-    </div>`;
-  }).join('');
 }
 
 fwRenderList();
@@ -3076,7 +3057,6 @@ restoreTimerState();
         if(typeof renderGoalCal==='function')renderGoalCal();
         if(typeof renderHistory==='function')renderHistory();
         if(typeof wheelDrawStatic==='function')wheelDrawStatic();
-        if(typeof wheelRenderPins==='function')wheelRenderPins();
         if(typeof wheelTableRender==='function')wheelTableRender();
         if(typeof renderPinWallet==='function'){renderPinWallet();wheelUpdateSpinButton();}
         if(typeof bpRenderAll==='function')bpRenderAll();
