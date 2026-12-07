@@ -383,7 +383,14 @@ textarea.inp{resize:none;line-height:1.6}
 /* WHEEL */
 .pin-row{padding:6px 8px;border-bottom:1px solid var(--border)}
 .pin-row.on{background:var(--accent-dim);border-radius:var(--radius-sm);outline:1.5px solid var(--accent-mid)}
-.pin-select{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;cursor:pointer;padding:3px 0}
+.pin-head{display:flex;align-items:center;gap:8px}
+.pin-step{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.pin-step button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:30px;border-radius:9px;background:var(--bg2);color:var(--text);font-size:16px;font-weight:700}
+.pin-step button.pin-count{background:none;font-size:15px;min-width:30px}
+.pin-step button:disabled{opacity:.35;cursor:default}
+.pin-step button:focus-visible{outline:2px solid var(--accent-d)}
+.pin-step .inline-edit-num{width:56px}
+.pin-select{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer;padding:3px 0}
 .pin-select:focus-visible{outline:2px solid var(--accent-d);border-radius:8px}
 .pin-detail{padding:6px 0 2px 32px}
 .pin-prize{display:flex;align-items:baseline;gap:7px;font-size:12px;color:var(--text);line-height:1.5}
@@ -831,7 +838,17 @@ function exchangePins(from){
   const to=PIN_UPGRADE[from];if(!to||pinBalance(from)<2)return;
   const x=uid();addPinEntry(from,-2,'exchange','Traded for 1 '+pinName(to),{x});addPinEntry(to,1,'exchange','From 2 '+pinName(from),{x});savePins();
 }
-function lastUndoablePin(){return [...pins].reverse().find(e=>e.why==='claim'||e.why==='exchange')||null;}
+// Hand corrections are ledger entries too; quick taps on one colour merge so Recent stays readable
+function adjustPins(pin,delta){
+  if(delta<0)delta=-Math.min(-delta,Math.max(0,pinBalance(pin)));
+  if(!delta)return;
+  const last=pins[pins.length-1];
+  if(last&&last.why==='manual'&&last.pin===pin&&Date.now()-last.ts<60000){last.delta+=delta;last.ts=Date.now();if(!last.delta)pins.pop();}
+  else addPinEntry(pin,delta,'manual','Changed by hand');
+  savePins();
+}
+function setPinBalance(pin,n){adjustPins(pin,n-pinBalance(pin));}
+function lastUndoablePin(){return [...pins].reverse().find(e=>e.why==='claim'||e.why==='exchange'||e.why==='manual')||null;}
 function undoLastPin(){
   const e=lastUndoablePin();if(!e)return;
   const drop=pins.filter(x=>e.x?x.x===e.x:x.id===e.id);
@@ -841,6 +858,7 @@ function undoLastPin(){
 let pinRecentOpen=!!LS('lt2_pin_recent_open');
 function togglePinRecent(){pinRecentOpen=!pinRecentOpen;LSS('lt2_pin_recent_open',pinRecentOpen);renderPinWallet();const b=document.querySelector('.pin-recent-toggle');if(b)b.focus();}
 function renderPinWallet(){
+  if(inlineEditing)return;
   const el=document.getElementById('pin-wallet');if(!el)return;
   const rows=PIN_ORDER.map(p=>{
     const info=WHEEL_PINS.find(x=>x.id===p),bal=pinBalance(p),up=PIN_UPGRADE[p];
@@ -849,13 +867,14 @@ function renderPinWallet(){
     const on=p===wheelActivePin;
     const prizes=WHEEL_ALL.filter(seg=>info.odds[seg.name]).map(seg=>`<div class="pin-prize"><span style="background:${seg.color}"></span><b>${seg.name} · ${info.odds[seg.name]}%</b>${esc(seg.reward)}</div>`).join('');
     return`<div class="pin-row${on?' on':''}" data-pin="${p}">
-      <button class="pin-select" onclick="wheelSetPin('${p}')" aria-pressed="${on}" aria-label="Spin with ${pinName(p)}, you have ${bal}"><span class="pin-dot" style="background:${info.pinColor};border-color:${info.pinBorder}"></span><span class="pin-title">${pinName(p)}<span class="pin-count">× ${bal}</span></span></button>
+      <div class="pin-head"><button class="pin-select" onclick="wheelSetPin('${p}')" aria-pressed="${on}" aria-label="Spin with ${pinName(p)}, you have ${bal}"><span class="pin-dot" style="background:${info.pinColor};border-color:${info.pinBorder}"></span><span class="pin-title">${pinName(p)}</span></button>
+        <div class="pin-step"><button onclick="adjustPins('${p}',-1)" aria-label="Remove one ${pinName(p)} pin"${bal<=0?' disabled':''}>−</button><button class="pin-count" onclick="startInlineEdit('pinCount','${p}',this)" title="Tap to type an amount" aria-label="${bal} ${pinName(p)} pins, tap to set">${bal}</button><button onclick="adjustPins('${p}',1)" aria-label="Add one ${pinName(p)} pin">+</button></div></div>
       ${claims||trade?`<div class="pin-btns">${claims}${trade}</div>`:''}
       <div class="pin-detail">${prizes}${on?`<div class="pin-earn">Earn: ${PIN_EARN[p]}</div>`:''}</div>
     </div>`;
   }).join('');
   const recent=pins.slice(-6).reverse().map(e=>`<div class="pin-log"><b>${e.delta>0?'+':'−'}${Math.abs(e.delta)} ${pinName(e.pin)}</b><span>${esc(e.label||e.why)}</span><em>${isoToDMY(e.date).slice(0,5)}</em></div>`).join('');
-  const body=(recent||'<div class="pin-earn">No pins yet. Finish a sprint to earn your first Yellow.</div>')+(lastUndoablePin()?'<button class="pin-btn pin-undo" onclick="undoLastPin()">Undo last claim / trade</button>':'');
+  const body=(recent||'<div class="pin-earn">No pins yet. Finish a sprint to earn your first Yellow.</div>')+(lastUndoablePin()?'<button class="pin-btn pin-undo" onclick="undoLastPin()">Undo last claim / trade / change</button>':'');
   el.innerHTML=rows+`<div class="pin-recent"><button class="pin-recent-toggle" onclick="togglePinRecent()" aria-expanded="${pinRecentOpen}" aria-controls="pin-recent-body"><span>Recent</span><span aria-hidden="true">${pinRecentOpen?'▾':'▸'}</span></button><div id="pin-recent-body"${pinRecentOpen?'':' hidden'}>${body}</div></div>`;
 }
 let sprintDur=LS('lt2_dur')||5;
@@ -1423,12 +1442,14 @@ function inlineTarget(kind,id){
   if(kind==='habit'){const o=habits.find(h=>h.id===id);return mk(o,()=>o.name,v=>{o.name=v;},200);}
   if(kind==='tag'){const o=goalTags.find(t=>t.id===id);return mk(o,()=>o.name,v=>{o.name=v;},24);}
   if(kind==='habitGoal'){const o=habits.find(h=>h.id===id);const t=mk(o,()=>o.streakGoal?String(o.streakGoal):'',v=>{if(v)o.streakGoal=parseInt(v,10);else delete o.streakGoal;},4,true);if(t)t.clean=x=>{const n=parseInt(x.replace(/\D/g,''),10);return n>0?String(Math.min(n,3650)):'';};return t;}
+  if(kind==='pinCount')return{get:()=>String(pinBalance(id)),set:v=>setPinBalance(id,parseInt(v,10)),max:3,clean:x=>/\d/.test(x)?String(Math.min(parseInt(x.replace(/\D/g,''),10),999)):''};
   if(kind==='tagGroup'){const o=goalTagGroups.find(t=>t.id===id);return mk(o,()=>o.name,v=>{o.name=v;},24);}
   if(kind==='wish'||kind==='obstacle'){const o=goals.find(g=>g.id===id);return mk(o,()=>o[kind]||'',v=>{o[kind]=v;},500,true);}
   return null;
 }
 function refreshAfterInlineEdit(kind){
   if(kind==='habit'||kind==='habitGoal'){renderHabits();return;}
+  if(kind==='pinCount'){renderPinWallet();wheelUpdateSpinButton();return;}
   if(kind==='tag'||kind==='tagGroup')renderGoalTagControls();
   renderGoalTabs();renderGoalContent();
 }
@@ -1439,7 +1460,7 @@ function startInlineEdit(kind,id,el){
   const host=kind==='goal'?el.closest('.gtab'):el;
   const row=host.closest('.p-row')||host.closest('.hab-row');
   inlineEditing=true;
-  if(kind==='habitGoal'){inp.classList.add('inline-edit-num');inp.setAttribute('inputmode','numeric');}
+  if(kind==='habitGoal'||kind==='pinCount'){inp.classList.add('inline-edit-num');inp.setAttribute('inputmode','numeric');}
   else if(row&&kind!=='goal'){row.classList.add('editing');inp.classList.add('inline-edit-full');}
   if(kind==='goal'){host.innerHTML='';host.appendChild(inp);}else{host.replaceWith(inp);}
   let finished=false;
