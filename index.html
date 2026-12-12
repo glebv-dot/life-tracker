@@ -243,6 +243,11 @@ textarea.inp{resize:none;line-height:1.6}
 .habit-link:focus-visible{outline:2px solid var(--accent-d)}
 .node-habit{display:none;flex-direction:column;align-items:flex-start;gap:6px;padding:2px 12px 10px 40px}
 .node-habit.open{display:flex}
+.step-filter{margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
+.step-filter-chips,.step-filter-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.step-filter-label{font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;margin-right:2px}
+.step-filter-status{font-size:12px;color:var(--text2)}
+.p-node.p-context>.p-row .p-name{color:var(--text3);font-weight:500!important}
 .share-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--text)}
 .habit-select{font-size:14px;padding:8px 12px;max-width:320px}
 .habit-hint{font-size:11px;color:var(--text2);line-height:1.4}
@@ -889,6 +894,7 @@ let ganttCollapsed=!!LS('lt2_gantt_collapsed');
 let nodeTagState={};
 let nodeHabitState={};
 let nodeShareState={};
+let stepTagFilter=[],stepView=null;   // tag filter on the pipeline; not persisted, so steps never stay hidden after a reload
 let menusOpen=!!LS('lt2_step_menus_open');
 let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
@@ -1360,6 +1366,7 @@ function selectFocusItem(id){
     expandPathTo(id);
     renderGoalTabs();
   }
+  const view=gi>=0&&stepFilterView(goals[gi]);if(view&&!view.show.has(id))stepTagFilter=[];
   selectStep(id);
   const row=document.querySelector('.p-node[data-node-id="'+id+'"] > .p-row');
   if(row){
@@ -1592,8 +1599,9 @@ function scheduleDateRender(){
 document.addEventListener('focusout',e=>{if(_dateRenderPending&&e.target.classList&&e.target.classList.contains('datef-txt')){_dateRenderPending=false;scheduleDateRender();}});
 function saveNodeText(nid,field,val){const n=findNode(nid,goals);if(n){n[field]=val;saveAll();}}
 
-function addStep(pid,el){const box=el.closest('.add-inline'),inp=box.querySelector('input');const name=inp.value.trim();if(!name)return;const par=findNode(pid,goals);if(par)par.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';box.classList.remove('open');saveAll();renderGoalContent();}
-function addRootStep(gid){const inp=document.getElementById('root-inp-'+gid);if(!inp)return;const name=inp.value.trim();if(!name)return;const g=goals.find(x=>x.id===gid);if(g)g.children.push({id:uid(),name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';saveAll();renderGoalContent();}
+function noteHiddenStep(id){const g=goals[activeGoalIdx],v=g&&stepFilterView(g);if(v&&findNode(id,[g])&&!v.show.has(id))showNotify('ADDED · HIDDEN BY THE TAG FILTER');}
+function addStep(pid,el){const box=el.closest('.add-inline'),inp=box.querySelector('input');const name=inp.value.trim();if(!name)return;const nid=uid();const par=findNode(pid,goals);if(par)par.children.push({id:nid,name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';box.classList.remove('open');noteHiddenStep(nid);saveAll();renderGoalContent();}
+function addRootStep(gid){const inp=document.getElementById('root-inp-'+gid);if(!inp)return;const name=inp.value.trim();if(!name)return;const nid=uid();const g=goals.find(x=>x.id===gid);if(g)g.children.push({id:nid,name,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});inp.value='';noteHiddenStep(nid);saveAll();renderGoalContent();}
 function removeNode(id,el){
   const parentId=el?el.closest('.p-node').dataset.parentId:(findNodeLocation(id)||{}).parentId;
   if(!parentId||!removeLink(id,parentId))return;
@@ -1750,6 +1758,34 @@ function toggleNodeMenus(btn){
   const again=ref&&document.querySelector('.p-node[data-node-id="'+ref.id+'"][data-parent-id="'+ref.parent+'"]');
   if(again)window.scrollBy(0,again.getBoundingClientRect().top-ref.top);
 }
+// Which steps of a goal to show: tagged ones, everything under them, and their parents as context
+function stepFilterView(goal){
+  const active=stepTagFilter.filter(id=>goalTags.some(t=>t.id===id));if(!active.length)return null;
+  const show=new Set(),hit=new Set(),context=new Set();
+  const walk=(n,inside)=>{
+    const own=(n.tagIds||[]).some(id=>active.includes(id));if(own)hit.add(n.id);
+    const mine=inside||own;let below=false;(n.children||[]).forEach(c=>{if(walk(c,mine))below=true;});
+    if(mine||below)show.add(n.id);if(!mine&&below)context.add(n.id);
+    return mine||below;
+  };
+  goal.children.forEach(n=>walk(n,false));
+  return{show,hit,context,active};
+}
+function toggleStepTagFilter(id){stepTagFilter=stepTagFilter.includes(id)?stepTagFilter.filter(x=>x!==id):stepTagFilter.concat(id);renderGoalContent();}
+function clearStepTagFilter(){stepTagFilter=[];renderGoalContent();}
+function stepFilterBar(goal){
+  const used=new Set();goals.forEach(g=>walkNodes(g.children,n=>(n.tagIds||[]).forEach(id=>used.add(id))));
+  const tags=goalTags.filter(t=>used.has(t.id)||stepTagFilter.includes(t.id));if(!tags.length)return'';
+  const chips=tags.map(t=>{const on=stepTagFilter.includes(t.id);return`<button class="goal-tag${on?' on':''}" style="--tag-color:${t.color}" aria-pressed="${on}" onclick="toggleStepTagFilter('${t.id}')"><span class="goal-tag-dot"></span>${esc(t.name)}</button>`;}).join('');
+  let status='';
+  if(stepView){
+    const n=stepView.hit.size;
+    const others=goals.filter(g=>g!==goal).map(g=>({g,n:stepFilterView(g).hit.size})).filter(x=>x.n);
+    status=`<div class="step-filter-status"><span>${n} tagged step${n===1?'':'s'} in this goal</span><button class="pin-btn trade" onclick="clearStepTagFilter()">Show all</button></div>`
+      +(others.length?`<div class="step-filter-status"><span>Also in:</span>${others.map(x=>`<button class="habit-link" onclick="openGoalNode('${x.g.id}')">${esc(x.g.name)} · ${x.n} ↗</button>`).join('')}</div>`:'');
+  }
+  return`<div class="step-filter"><div class="step-filter-chips" role="group" aria-label="Filter steps by tag"><span class="step-filter-label">Filter</span>${chips}</div>${status}</div>`;
+}
 function renderPNode(node,depth,parentId){
   const sel=activeStepId===node.id;const hasC=node.children.length>0;
   const t=timers[node.id];const totalSp=(t?t.done:0)+countChildSp(node);
@@ -1763,7 +1799,8 @@ function renderPNode(node,depth,parentId){
   const hOpen=nodeHabitState[node.id]||false;const habitChip=nodeHabitChip(node);
   const shareKey=parentId+'/'+node.id,mOpen=menusOpen,sOpen=nodeShareState[shareKey]||false;const shareChip=nodeShareChip(node,parentId);
 
-  return`<div class="p-node" data-node-id="${node.id}" data-parent-id="${parentId}">
+  if(stepView&&!stepView.show.has(node.id))return'';
+  return`<div class="p-node${stepView&&stepView.context.has(node.id)?' p-context':''}" data-node-id="${node.id}" data-parent-id="${parentId}">
     <div class="p-row${sel?' sel':''}">
     <button class="drag-handle" aria-label="Drag ${esc(node.name)}" title="Drag to reorder · arrow keys also work" onmousedown="beginMouseNodeDrag(event,'${node.id}')" ontouchstart="beginTouchNodeDrag(event,'${node.id}')" onkeydown="keyboardMoveNode(event,'${node.id}')">↕</button>
     <div class="p-dot${node.done?' done':''}${sel?' act':''}" onclick="toggleDone('${node.id}')"></div>
@@ -1772,7 +1809,7 @@ function renderPNode(node,depth,parentId){
     ${totalSp>0?`<span class="p-sp-badge">${totalSp}SP</span>`:''}
     <div class="p-acts${mOpen?' all':''}">
       ${mOpen?`<button class="date-toggle${dOpen?' open':''}${hasAnyDate?' has':''}" onclick="toggleNodeDates('${node.id}')" title="Toggle timeline" aria-label="Toggle timeline for ${esc(node.name)}"><i class="timeline-icon">◷</i></button>`:''}
-      ${hasC?`<button class="btn btn-ghost btn-xs p-fold" onclick="toggleCollapse('${node.id}')" style="font-size:11px" aria-label="${node.collapsed?'Expand':'Collapse'} ${esc(node.name)}">${node.collapsed?'▸':'▾'}</button>`:''}
+      ${hasC&&!stepView?`<button class="btn btn-ghost btn-xs p-fold" onclick="toggleCollapse('${node.id}')" style="font-size:11px" aria-label="${node.collapsed?'Expand':'Collapse'} ${esc(node.name)}">${node.collapsed?'▸':'▾'}</button>`:''}
       <button class="btn btn-ghost btn-xs" onclick="toggleFocus('${node.id}')" style="color:${node.inFocus?'var(--accent-d)':'var(--text3)'}" title="Daily focus">DF</button>
       ${mOpen?`<button class="btn btn-ghost btn-xs" onclick="toggleNodeTagPicker('${node.id}')" title="Tags" aria-label="Tags for ${esc(node.name)}" style="color:${chips||tOpen?'var(--accent-d)':'var(--text3)'}">#</button>
       <button class="btn btn-ghost btn-xs" onclick="toggleNodeHabitPicker('${node.id}')" title="Habit" aria-label="Habit for ${esc(node.name)}" style="color:${habitChip||hOpen?'var(--accent-d)':'var(--text3)'}">↻</button>
@@ -1795,7 +1832,7 @@ function renderPNode(node,depth,parentId){
       <button class="btn btn-purple btn-xs" onclick="addStep('${node.id}',this)">Add</button>
       <button class="btn btn-ghost btn-xs" onclick="hideInline(this)">Cancel</button>
     </div>
-    ${hasC&&!node.collapsed?`<div class="p-kids">${node.children.map(c=>renderPNode(c,depth+1,node.id)).join('')}</div>`:''}
+    ${hasC&&(stepView||!node.collapsed)?`<div class="p-kids">${node.children.map(c=>renderPNode(c,depth+1,node.id)).join('')}</div>`:''}
   </div>`;
 }
 
@@ -2009,8 +2046,11 @@ function renderGoalContent(){
     </div>`;
   }
 
+  stepView=stepFilterView(g);
+  const stepRows=g.children.map(n=>renderPNode(n,0,g.id)).join('');
   h+=`<div class="card"><div class="card-label">Pipeline</div>
-    ${g.children.length?g.children.map(n=>renderPNode(n,0,g.id)).join(''):`<div style="font-size:12px;color:var(--text3);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em">No steps yet</div>`}
+    ${stepFilterBar(g)}
+    ${stepView&&!stepRows?'<div class="habit-hint">No steps in this goal have these tags.</div>':g.children.length?stepRows:`<div style="font-size:12px;color:var(--text3);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em">No steps yet</div>`}
     <div class="divider" style="margin:14px 0 12px"></div>
     <div class="row"><input class="inp" type="text" id="root-inp-${g.id}" placeholder="Add step to this goal..." onkeydown="if(event.key==='Enter')addRootStep('${g.id}')"><button class="btn btn-purple" onclick="addRootStep('${g.id}')">+ Step</button></div>
   </div>`;
