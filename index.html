@@ -433,6 +433,12 @@ textarea.inp{resize:none;line-height:1.6}
 .bp-rule:first-of-type{border-top:none}
 .bp-log-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
 .bp-log-row:last-child{border-bottom:none}
+.bp-swap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.bp-swap{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg1);color:var(--text);cursor:pointer;font:inherit;overflow-wrap:break-word}
+.bp-swap:hover{border-color:var(--accent)}
+.bp-swap-name{font-size:14px;font-weight:600;color:var(--text);padding-right:16px}
+.bp-swap-meta{font-size:11px;color:var(--text3);font-family:var(--mono)}
+.bp-swap-x{position:absolute;top:4px;right:6px;border:none;background:none;color:var(--text3);cursor:pointer;font-size:13px;padding:2px 4px}
 .bp-trig-pill{font-size:11px;font-weight:600;padding:3px 10px;border-radius:var(--radius-pill);background:var(--bg2);color:var(--text2);flex-shrink:0}
 .bp-sit-circle{position:relative;width:120px;height:120px;margin:0 auto}
 .bp-sit-circle svg{transform:rotate(-90deg)}
@@ -638,6 +644,18 @@ textarea.inp{resize:none;line-height:1.6}
     <div class="page-title">Boredom</div>
   </div>
   <div class="sec">
+    <div class="card">
+      <div class="card-label" style="justify-content:space-between">
+        <span>Instead of YouTube</span>
+        <span id="bp-swap-count" style="font-size:11px;color:var(--text3);font-family:var(--mono)"></span>
+      </div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:12px">Urge in a gap? Don't decide, pick one.</div>
+      <div class="bp-swap-grid" id="bp-swap-menu"></div>
+      <div class="row" style="margin-top:12px">
+        <input class="inp" type="text" id="bp-swap-inp" placeholder="Add an option..." onkeydown="if(event.key==='Enter')bpSwapAdd(this.value)">
+        <button class="btn btn-ghost" onclick="bpSwapAdd(document.getElementById('bp-swap-inp').value)">Add</button>
+      </div>
+    </div>
     <div class="card">
       <div class="card-label">Naked sit</div>
       <div style="display:flex;gap:8px;margin-bottom:14px" id="bp-sit-presets"></div>
@@ -2945,7 +2963,44 @@ function bpRenderPhases(){
   }).join('');
 }
 
+// ── "Instead of YouTube" menu: options picked in advance, one tap when the urge comes ──
+const BP_SWAP_DEFAULT=[
+  {id:'juggle',name:'Juggling',meta:'5 min'},
+  {id:'walk',name:'Walk',meta:'10 min, phone away'},
+  {id:'model',name:'Metal model kit',meta:'evening'},
+  {id:'letter',name:'Letter to self',meta:'10 min, one prompt'}
+];
+function bpGetSwapMenu(){const m=LS('bp_menu');return Array.isArray(m)?m:BP_SWAP_DEFAULT.slice();}
+function bpGetSwaps(){return LS('bp_swaps')||{};} // dateStr -> [{t,id,name}]
+function bpSwapPick(id){
+  const opt=bpGetSwapMenu().find(o=>o.id===id);if(!opt)return;
+  const s=bpGetSwaps();(s[TODAY]=s[TODAY]||[]).push({t:new Date().toISOString(),id:opt.id,name:opt.name});
+  LSS('bp_swaps',s);
+  awardXP(10,'SWAP: '+opt.name.toUpperCase());
+  showNotify('Go: '+opt.name);
+  bpRenderSwapMenu();
+}
+function bpSwapAdd(name){
+  name=(name||'').trim();if(!name)return;
+  const m=bpGetSwapMenu();m.push({id:uid(),name,meta:''});LSS('bp_menu',m);
+  const inp=document.getElementById('bp-swap-inp');if(inp)inp.value='';
+  bpRenderSwapMenu();
+}
+function bpSwapRemove(id,ev){
+  if(ev)ev.stopPropagation();
+  if(!confirm('Remove this option?'))return;
+  LSS('bp_menu',bpGetSwapMenu().filter(o=>o.id!==id));bpRenderSwapMenu();
+}
+function bpRenderSwapMenu(){
+  const el=document.getElementById('bp-swap-menu');if(!el)return;
+  const s=bpGetSwaps(),today=s[TODAY]||[];
+  const weekAgo=new Date(TODAY+'T00:00:00');weekAgo.setDate(weekAgo.getDate()-6);const wk=weekAgo.toISOString().slice(0,10);
+  const week={};Object.keys(s).filter(d=>d>=wk).forEach(d=>s[d].forEach(e=>{week[e.id]=(week[e.id]||0)+1;}));
+  el.innerHTML=bpGetSwapMenu().map(o=>`<button class="bp-swap" onclick="bpSwapPick('${o.id}')"><span class="bp-swap-name">${esc(o.name)}</span><span class="bp-swap-meta">${esc(o.meta||'')}${week[o.id]?(o.meta?' · ':'')+week[o.id]+'× this week':''}</span><span class="bp-swap-x" onclick="bpSwapRemove('${o.id}',event)" title="Remove">×</span></button>`).join('');
+  const c=document.getElementById('bp-swap-count');if(c)c.textContent=today.length?today.length+' today':'';
+}
 function bpRenderAll(){
+  bpRenderSwapMenu();
   bpRenderQuickTriggers();
   bpRenderLog();
   bpRenderSit();
@@ -2972,7 +3027,7 @@ restoreTimerState();
     if(!TEST&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))return;
     var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',TN='life_tracker_data',U='default';
     if(TEST&&TEST.S)S=TEST.S;
-    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins'];
+    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps'];
     var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
     var DEBOUNCE={lt2_goals:4000,lt2_history:8000,lt2_hlog:3000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
