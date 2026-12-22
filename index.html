@@ -2748,7 +2748,9 @@ const weekStartOf=iso=>addDays(iso,-((parseDt(iso).getDay()+6)%7));
 const fmtDay=iso=>parseDt(iso).toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'});
 const plural=(n,w)=>n+' '+w+(n===1?'':'s');
 function saveReviews(){LSS('lt2_reviews',reviews);updateReviewDot();}
-function reviewKey(mode){return mode==='weekly'?'w:'+addDays(weekStartOf(TODAY),-7):'d:'+TODAY;}
+const isSunday=()=>weekStartOf(TODAY)===addDays(TODAY,-6);
+// The weekly review opens on Sunday for the week that is ending, and stays open for that week until the next Sunday
+function reviewKey(mode){return mode==='weekly'?'w:'+(isSunday()?weekStartOf(TODAY):addDays(weekStartOf(TODAY),-7)):'d:'+TODAY;}
 function reviewRec(mode){return reviews[reviewKey(mode)]||{dec:{}};}
 // Records are created on the first real change, so just opening the tab can't overwrite a review done on another device
 function reviewEdit(mode){const k=reviewKey(mode);const r=reviews[k]=reviews[k]||{date:TODAY};r.dec=r.dec||{};return r;}
@@ -2767,6 +2769,9 @@ function autoOpenReview(){
   reviewMode=reviewDue('weekly')&&TODAY===weekStartOf(TODAY)?'weekly':'daily';
   switchTab('review');window.scrollTo(0,0);
 }
+// #daily and #weekly open a review directly, for links from a calendar event
+function openReviewLink(){const m=/^#(daily|weekly)$/.exec(location.hash);if(!m)return false;window.history.replaceState(null,'',location.pathname+location.search);if(m[1]==='daily')LSS('lt2_review_opened',TODAY);switchTab('review');setReviewMode(m[1]);return true;}
+window.addEventListener('hashchange',openReviewLink);
 document.addEventListener('visibilitychange',autoOpenReview);
 window.addEventListener('focus',autoOpenReview);
 window.addEventListener('pageshow',autoOpenReview);
@@ -2911,7 +2916,7 @@ function renderDailyReview(){
   const order=new Map(steps.map((x,i)=>[x.n.id,i]));picks.sort((a,b)=>(a.n.deadline||'9')<(b.n.deadline||'9')?-1:(a.n.deadline||'9')>(b.n.deadline||'9')?1:order.get(a.n.id)-order.get(b.n.id));
   const focus=picks.length?picks.map(({n,g})=>`<button class="rv-pick" aria-pressed="${!!n.inFocus}" onclick="reviewToggleFocus('${n.id}')"><span class="p-dot${n.inFocus?' done':''}"></span><span><span class="rv-name">${esc(n.name)}</span><br><span class="rv-sub">${esc(g.name)}${n.deadline?' · due '+(n.deadline===TODAY?'today':fmtDay(n.deadline)):''}</span></span></button>`).join(''):'<div class="rv-text">No open steps yet. Add steps to a goal and they will show up here.</div>';
   const count=chosen>REVIEW_FOCUS_MAX?`<div class="rv-sub" style="color:var(--peach-text);margin-bottom:6px">${chosen} chosen. A shorter list is easier to finish, so consider unticking some.</div>`:`<div class="rv-sub" style="margin-bottom:6px">Pick up to ${REVIEW_FOCUS_MAX}. ${chosen} chosen.</div>`;
-  const week=reviews[reviewKey('weekly')],weekNote=week&&week.done&&(week.note||'').trim()?`<div class="rv-sub" style="margin-bottom:12px">This week's change: ${esc(week.note)}</div>`:'';
+  const week=reviews['w:'+addDays(weekStartOf(TODAY),-7)],weekNote=week&&week.done&&(week.note||'').trim()?`<div class="rv-sub" style="margin-bottom:12px">This week's change: ${esc(week.note)}</div>`:'';
   return rvCard(from===yesterday?'Yesterday':'Since '+fmtDay(from),doneList+sprintLine+planned+habitRow+(last?rvPromise(lastKey,(lastDay===yesterday?'Yesterday':'On '+fmtDay(lastDay))+' you wrote:'):''))
     +(overdue.length?rvCard('Overdue: decide what happens',rvCapped('overdue',overdue,REVIEW_LIST_CAP)):'')
     +rvCard("Today's focus",count+focus)
@@ -2924,31 +2929,31 @@ function renderWeeklyReview(){
   const numbers=`<div class="rv-stats">${stat(s.finished.length,p.finished.length,'finished')}${stat(s.sprints,p.sprints,'sprints')}${stat(s.minutes,p.minutes,'focus min')}${stat(s.habitPct===null?null:s.habitPct+'%',p.habitPct===null?null:p.habitPct+'%','habits')}</div>`;
   const finished=s.finished.length?`<div class="rv-text" style="margin-top:12px">${s.finished.map(n=>'✓ '+esc(n)).join('<br>')}</div>`:'';
   const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span>${esc(x.h.name)}</span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span><b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b></div>`).join('');
-  const open=reviewOpenItems(),late=open.filter(x=>x.n.deadline&&x.n.deadline<=to),lateIds=new Set(late.map(x=>x.n.id));
+  const open=reviewOpenItems(),late=open.filter(x=>x.n.deadline&&x.n.deadline<=to&&x.n.deadline<TODAY),lateIds=new Set(late.map(x=>x.n.id));
   const idle=open.filter(x=>x.whole&&!lateIds.has(x.n.id)&&!goalTouched(x.n,from,to));
   const slipped=rvDecisionRows('weekly',late,d=>d.from&&d.from<=to),idleRows=rvDecisionRows('weekly',idle,d=>!(d.from&&d.from<=to));
   const handled=[...new Map(Object.keys(reviews).filter(k=>k[0]==='d'&&k.slice(2)>=from).sort().flatMap(k=>Object.entries(reviews[k].dec||{})).filter(([,d])=>d.a==='move'&&d.from<=to&&d.to>to)).values()];
   const handledRow=handled.length?`<div class="rv-sub"${slipped.length?' style="margin-top:12px"':''}>Already moved in daily reviews: ${handled.map(d=>esc(d.name)+' (to '+fmtShort(d.to)+')').join(', ')}</div>`:'';
   const daily=[];for(let d=from;d<=to;d=addDays(d,1)){const r=reviews['d:'+d];if(r&&r.done)daily.push([d,r]);}
   const notes=daily.filter(([,r])=>(r.note||'').trim()).map(([d,r])=>`<div class="rv-item"><div class="rv-text">${esc(r.note)}</div><div class="rv-sub">${fmtDay(d)}${r.outcome?' · '+REVIEW_OUTCOMES[r.outcome]:''}</div></div>`).join('');
-  const lastKey=lastReviewKey('weekly'),sunday=addDays(weekStartOf(TODAY),6);
+  const lastKey=lastReviewKey('weekly'),sunday=addDays(to,7);
   const coming=open.filter(x=>x.n.deadline>=TODAY&&x.n.deadline<=sunday).sort((a,b)=>a.n.deadline<b.n.deadline?-1:1).map(({n,g,whole})=>`<div class="rv-item"><div class="rv-name">${esc(n.name)}</div><div class="rv-sub">${fmtDay(n.deadline)}${whole?'':' · '+esc(g.name)}</div></div>`);
   return rvCard(fmtShort(from)+' to '+fmtShort(to),numbers+finished+(lastKey?rvPromise(lastKey,'Your change for that week:'):''))
     +(habitRows?rvCard('Habits',habitRows):'')
     +(slipped.length||handledRow?rvCard('Slipped',rvCapped('slipped',slipped,REVIEW_LIST_CAP)+handledRow):'')
     +(idleRows.length?rvCard('Goals with no logged activity',rvCapped('idle',idleRows,REVIEW_LIST_CAP)):'')
     +rvCard('Daily reviews: '+daily.length+' of 7',notes||'<div class="rv-sub">Notes from your daily reviews will be collected here.</div>')
-    +(coming.length?rvCard('Due by Sunday',rvCapped('coming',coming,REVIEW_LIST_CAP)):'')
-    +rvCard('Learn and adjust',rvField('weekly','worked','What worked','e.g. sprints right after breakfast')+rvField('weekly','note','One change for this week','e.g. no meetings before 11'))
+    +(coming.length?rvCard('Due by '+fmtDay(sunday),rvCapped('coming',coming,REVIEW_LIST_CAP)):'')
+    +rvCard('Learn and adjust',rvField('weekly','worked','What worked','e.g. sprints right after breakfast')+rvField('weekly','note','One change for the coming week','e.g. no meetings before 11'))
     +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('weekly')">Finish weekly review</button>`;
 }
 function renderReviewDone(mode){
   const key=reviewKey(mode),r=reviews[key],streak=reviewStreak(),dec=r.dec||{};
   const focus=mode==='daily'?getAllFocusNodes().map(({n})=>`<div class="rv-text">○ ${esc(n.name)}</div>`).join(''):'';
-  const note=(r.note||'').trim()?`<div class="rv-quote"><div class="rv-sub">${mode==='daily'?'Today I will':'One change for this week'}</div><div class="rv-text">${esc(r.note)}</div></div>`:'';
+  const note=(r.note||'').trim()?`<div class="rv-quote"><div class="rv-sub">${mode==='daily'?'Today I will':'One change for the coming week'}</div><div class="rv-text">${esc(r.note)}</div></div>`:'';
   const choices=Object.keys(dec).map(id=>`<div class="rv-item"><div class="rv-name">${esc(dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`).join('');
   const other=mode==='daily'?'weekly':'daily';
-  return rvCard(mode==='daily'?'Done for today':'Done for this week',(mode==='daily'&&streak>1?`<div class="rv-sub" style="margin-bottom:8px">${streak} days in a row</div>`:'')+(focus||(mode==='daily'?'<div class="rv-text">No focus steps left.</div>':''))+note
+  return rvCard(mode==='daily'?'Done for today':'Weekly review done',(mode==='daily'&&streak>1?`<div class="rv-sub" style="margin-bottom:8px">${streak} days in a row</div>`:'')+(focus||(mode==='daily'?'<div class="rv-text">No focus steps left.</div>':''))+note
       +`<div class="rv-acts" style="margin-top:14px">${reviewDue(other)?`<button class="btn btn-purple btn-xs" onclick="setReviewMode('${other}')">Do the ${other} review</button>`:''}<button class="btn btn-xs" onclick="switchTab('goals')">Go to goals</button><button class="btn btn-ghost btn-xs" onclick="reopenReview()">Edit review</button></div>`)
     +(choices?rvCard('What you decided',choices):'');
 }
@@ -3299,7 +3304,7 @@ window.addEventListener('pagehide',function(){
 });
 restoreTimerState();
 updateReviewDot();
-autoOpenReview();
+if(!openReviewLink())autoOpenReview();
 
   // Supabase Sync — per-record rows, content-hash dirty checks, incremental pulls
   (function(){
