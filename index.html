@@ -421,6 +421,38 @@ textarea.inp{resize:none;line-height:1.6}
 .pin-log span{flex:1;min-width:0;overflow-wrap:break-word}
 .pin-log em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--text3);white-space:nowrap}
 
+/* REVIEW */
+.nav-btn{position:relative;min-width:0}
+@media(max-width:480px){.nav{padding-left:4px;padding-right:4px}.nav-btn{flex:1 1 auto;font-size:8.5px;letter-spacing:-.01em}}
+.nav-dot{position:absolute;top:0;left:calc(50% + 8px);width:9px;height:9px;border-radius:50%;background:var(--peach-text);border:1.5px solid var(--bg1)}
+.nav-dot[hidden]{display:none}
+.rv-modes{display:flex;gap:8px}
+.rv-text{font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:break-word}
+.rv-sub{font-size:12px;line-height:1.5;color:var(--text2);overflow-wrap:break-word}
+.rv-item{padding:11px 0;border-bottom:1px solid var(--border)}
+.rv-item:last-child{border-bottom:none;padding-bottom:2px}
+.card-label+.rv-item{padding-top:0}
+.rv-name{font-size:15px;font-weight:500;line-height:1.35;overflow-wrap:break-word}
+.rv-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.rv-acts .datef{flex:1 1 150px;max-width:190px}
+.rv-result{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--accent-d);margin-top:4px}
+.rv-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.rv-pick{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer}
+.rv-pick:last-of-type{border-bottom:none}
+.rv-pick:focus-visible{outline:2px solid var(--accent-d);border-radius:8px}
+.rv-pick>span:last-child{flex:1;min-width:0}
+.rv-quote{background:var(--accent-dim);border-left:3px solid var(--accent);border-radius:0 var(--radius-sm) var(--radius-sm) 0;padding:10px 12px;margin-top:12px}
+.rv-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.rv-stat{background:var(--bg2);border-radius:var(--radius-sm);padding:10px 4px;text-align:center}
+.rv-stat b{display:block;font-size:20px;line-height:1.2}
+.rv-stat span{font-size:11px;color:var(--text2)}
+.rv-habit{display:flex;align-items:center;gap:10px;font-size:14px;padding:6px 0}
+.rv-habit>span:first-child{flex:1;min-width:0;overflow-wrap:break-word}
+.rv-days{display:flex;gap:3px;flex:none}
+.rv-days i{width:12px;height:12px;border-radius:4px;background:var(--bg3)}
+.rv-days i.on{background:var(--accent)}
+.rv-past summary{cursor:pointer;font-size:14px;font-weight:600;padding:8px 0;color:var(--text)}
+
 /* BOREDOM */
 .bp-phase{background:var(--bg1);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:12px;box-shadow:0 2px 12px var(--shadow)}
 .bp-phase.locked{opacity:.5}
@@ -501,6 +533,15 @@ textarea.inp{resize:none;line-height:1.6}
   </div>
   <div class="ai-goal-row"><button class="btn btn-green" style="width:100%" onclick="openGoalBreakdown()">✦ Break down a goal with AI</button></div>
   <div class="sec" id="goal-content"></div>
+</div>
+
+<!-- REVIEW TAB -->
+<div class="tab" id="tab-review">
+  <div class="page-header">
+    <div class="page-title">Review</div>
+    <div class="rv-modes" id="review-modes"></div>
+  </div>
+  <div class="sec" id="review-content"></div>
 </div>
 
 <!-- CALENDAR TAB -->
@@ -711,6 +752,9 @@ textarea.inp{resize:none;line-height:1.6}
 
 <!-- NAV -->
 <nav class="nav">
+  <button class="nav-btn" id="nav-review" onclick="switchTab('review')">
+    <svg viewBox="0 0 20 20" fill="none"><path d="M3 14.5h14M5.5 14.5a4.5 4.5 0 0 1 9 0M10 4v3M3.8 7.8l1.8 1.8M16.2 7.8l-1.8 1.8M6.5 17.5h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Review<span class="nav-dot" id="review-dot" hidden></span>
+  </button>
   <button class="nav-btn" id="nav-fw" onclick="switchTab('fw')">
     <svg viewBox="0 0 20 20" fill="none"><path d="M3 5h14M3 9h9M3 13h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>FW
   </button>
@@ -1020,8 +1064,9 @@ function calcFocusStreak(){
 }
 
 function switchTab(t){
-  ['fw','goals','calendar','habits','history','wheel','boredom'].forEach(x=>{document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('nav-'+x).classList.toggle('active',x===t);});
+  ['review','fw','goals','calendar','habits','history','wheel','boredom'].forEach(x=>{document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('nav-'+x).classList.toggle('active',x===t);});
   if(t==='goals'){renderXPBar();renderGoalTabs();renderGoalContent();}
+  if(t==='review')renderReview();
   if(t==='calendar')renderGoalCal();
   if(t==='habits'){renderHabits();renderHeatmap();renderCompound();}
   if(t==='history'){renderCalendar();renderHistory();}
@@ -1606,6 +1651,7 @@ function dateFieldCommit(el){
   el.classList.remove('bad');if(iso)el.value=isoToDMY(iso);
   const k=el.dataset.kind;
   if(k==='ai'){const t=document.getElementById(el.dataset.target);if(t)t.value=iso;return;}
+  if(k==='review'){if(iso)reviewDecide(el.dataset.field,el.dataset.id,'move',iso);return;}
   const o=k==='goal'?goals.find(g=>g.id===el.dataset.id):findNode(el.dataset.id,goals);
   if(!o||(o[el.dataset.field]||'')===iso)return;
   o[el.dataset.field]=iso;saveAll();scheduleDateRender();
@@ -2690,6 +2736,243 @@ function wheelSetPin(id){
 
 fwRenderList();
 applyTagsCollapsed();
+// ── REVIEW ──  lt2_reviews: {'d:<day>' | 'w:<Monday of the reviewed week>': {date,dec,note,worked,outcome,focus,sum,done,xp}}
+function loadReviews(){const all=LS('lt2_reviews')||{},out={};Object.keys(all).forEach(k=>{if(/^[dw]:/.test(k))out[k]=all[k];});return out;}
+let reviews=loadReviews();
+let reviewMode='daily',reviewShowAll={},reviewReopened='',reviewSeen=new Set();
+const REVIEW_FROM_HOUR=4;    // a session running past midnight is not a new morning yet
+const REVIEW_LIST_CAP=5,REVIEW_FOCUS_CAP=8,REVIEW_FOCUS_MAX=3;
+const REVIEW_OUTCOMES={yes:'Did it',partly:'Partly',no:"Didn't"};
+const addDays=(iso,n)=>{const d=parseDt(iso);d.setDate(d.getDate()+n);return fmtDate(d);};
+const weekStartOf=iso=>addDays(iso,-((parseDt(iso).getDay()+6)%7));
+const fmtDay=iso=>parseDt(iso).toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'});
+const plural=(n,w)=>n+' '+w+(n===1?'':'s');
+function saveReviews(){LSS('lt2_reviews',reviews);updateReviewDot();}
+const isSunday=()=>weekStartOf(TODAY)===addDays(TODAY,-6);
+// The weekly review opens on Sunday for the week that is ending, and stays open for that week until the next Sunday
+function reviewKey(mode){return mode==='weekly'?'w:'+(isSunday()?weekStartOf(TODAY):addDays(weekStartOf(TODAY),-7)):'d:'+TODAY;}
+function reviewRec(mode){return reviews[reviewKey(mode)]||{dec:{}};}
+// Records are created on the first real change, so just opening the tab can't overwrite a review done on another device
+function reviewEdit(mode){const k=reviewKey(mode);const r=reviews[k]=reviews[k]||{date:TODAY};r.dec=r.dec||{};return r;}
+function lastReviewKey(mode){const cur=reviewKey(mode);return Object.keys(reviews).filter(k=>k[0]===cur[0]&&k<cur&&reviews[k].done).sort().pop()||'';}
+function reviewDue(mode){return!reviewRec(mode).done;}
+function updateReviewDot(){const el=document.getElementById('review-dot');if(el)el.hidden=!(reviewDue('daily')||reviewDue('weekly'));}
+function reviewStreak(){let n=0,d=reviewDue('daily')?addDays(TODAY,-1):TODAY;while(reviews['d:'+d]&&reviews['d:'+d].done){n++;d=addDays(d,-1);}return n;}
+
+// The first time the app is opened each morning, start on the review. Once per day and device, never over something in progress.
+function autoOpenReview(){
+  if(document.hidden||new Date().getHours()<REVIEW_FROM_HOUR||LS('lt2_review_opened')===TODAY||!reviewDue('daily'))return;
+  const a=document.activeElement;
+  if(inlineEditing||tabDrag||nodeDragState||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||document.querySelector('.ai-modal.open,.gantt-modal.open'))return;
+  if(stopwatch.running||Object.values(timers).some(t=>t&&t.running)||(LS('bp_sit')||{}).running)return;
+  LSS('lt2_review_opened',TODAY);
+  reviewMode=reviewDue('weekly')&&TODAY===weekStartOf(TODAY)?'weekly':'daily';
+  switchTab('review');window.scrollTo(0,0);
+}
+// #daily and #weekly open a review directly, for links from a calendar event
+function openReviewLink(){const m=/^#(daily|weekly)$/.exec(location.hash);if(!m)return false;window.history.replaceState(null,'',location.pathname+location.search);if(m[1]==='daily')LSS('lt2_review_opened',TODAY);switchTab('review');setReviewMode(m[1]);return true;}
+window.addEventListener('hashchange',openReviewLink);
+document.addEventListener('visibilitychange',autoOpenReview);
+window.addEventListener('focus',autoOpenReview);
+window.addEventListener('pageshow',autoOpenReview);
+
+// ── review data ──
+function goalFinished(g){return!!g.done||(g.children.length>0&&countDone(g.children)===countNodes(g.children));}
+function reviewOpenItems(){
+  const out=[],seen=new Set();
+  goals.forEach(g=>{
+    if(goalFinished(g))return;
+    out.push({n:g,g,whole:true});
+    const walk=arr=>arr.forEach(n=>{if(n.done||isWholeGoal(n)||seen.has(n.id))return;seen.add(n.id);out.push({n,g});walk(n.children);});
+    walk(g.children);
+  });
+  return out;
+}
+function nextStep(g){for(const n of g.children){if(n.done)continue;return n.children.length?nextStep(n)||n:n;}return null;}
+function reviewStats(from,to){
+  const inRange=history.filter(h=>h.date>=from&&h.date<=to),sprints=inRange.filter(h=>h.type==='sprint');
+  const finished=[...new Map(inRange.filter(h=>h.type==='goal').map(h=>[h.id,h.name])).values()];
+  const log=getHlog(),days=[];for(let d=from;d<=to;d=addDays(d,1))days.push(d);
+  const perHabit=habits.map(h=>{const span=days.filter(d=>!h.created||d>=h.created);return{h,days:days.map(d=>!!(log[d]&&log[d][h.id])),hit:span.filter(d=>log[d]&&log[d][h.id]).length,of:span.length};}).filter(x=>x.of);
+  const of=perHabit.reduce((t,x)=>t+x.of,0),hit=perHabit.reduce((t,x)=>t+x.hit,0);
+  return{finished,sprints:sprints.length,minutes:Math.round(sprints.reduce((t,h)=>t+(h.duration||0),0)/60),perHabit,habitPct:of?Math.round(hit/of*100):null};
+}
+function goalTouched(g,from,to){
+  const ids=new Set([g.id]),linked=new Set();walkNodes([g],n=>{ids.add(n.id);if(n.habitId)linked.add(n.habitId);});
+  if(history.some(h=>h.date>=from&&h.date<=to&&(ids.has(h.id)||ids.has(h.stepId))))return true;
+  const log=getHlog();for(let d=from;d<=to;d=addDays(d,1))if([...linked].some(h=>log[d]&&log[d][h]))return true;
+  return false;
+}
+function timesMoved(id,exceptKey){return Object.keys(reviews).filter(k=>k!==exceptKey&&((reviews[k].dec||{})[id]||{}).a==='move').length;}
+
+// ── review decisions ──
+function reviewDetach(n){
+  const snap=JSON.parse(JSON.stringify(packGoals([n])[0])),whole=isWholeGoal(n);
+  let at;
+  if(whole){at=[{i:goals.indexOf(n)}];goals.splice(at[0].i,1);activeGoalIdx=Math.max(0,Math.min(activeGoalIdx,goals.length-1));}
+  else{at=placesOf(n.id).map(p=>({p:p.parentId,i:p.parent.children.indexOf(n)}));at.forEach(x=>{const par=findNode(x.p,goals);par.children.splice(par.children.indexOf(n),1);});}
+  if(activeStepId===n.id)activeStepId=null;
+  return{snap,at,whole};
+}
+function reviewReattach(id,d){
+  // anything inside the saved copy that still exists elsewhere must stay one shared item
+  const relink=n=>{n.children=n.children.map(c=>findNode(c.id,goals)||relink(c));return n;};
+  const n=findNode(id,goals)||relink(unpackGoals([JSON.parse(JSON.stringify(d.snap))])[0]);
+  if(d.whole){if(!isWholeGoal(n))goals.splice(Math.min(d.at[0].i,goals.length),0,n);return true;}
+  let placed=false;
+  d.at.forEach(x=>{const par=findNode(x.p,goals);if(!par||nodeContains(n,par.id))return;if(!par.children.includes(n))par.children.splice(Math.min(x.i,par.children.length),0,n);placed=true;});
+  return placed;
+}
+function reviewDecide(mode,id,action,to){
+  const n=findNode(id,goals);if(!n||reviewRec(mode).dec&&reviewRec(mode).dec[id])return;
+  const home=isWholeGoal(n)?n:(goalsWith(id)[0]||n),d={a:action,name:n.name,goal:home===n?'':home.name,from:n.deadline||''};
+  if(action==='move'||action==='today'){
+    if(action==='today'){d.a='move';to=TODAY;}
+    if(to<TODAY){showNotify('PICK TODAY OR LATER');renderReview();return;}
+    d.to=to;d.wasFocus=!!n.inFocus;n.deadline=to;
+    if(!isWholeGoal(n))n.inFocus=action==='today';
+  }
+  if(action==='done'){toggleDone(id);if(!n.done)return;}
+  if(action==='focus'){const s=nextStep(n);if(!s)return;d.step=s.id;d.stepName=s.name;d.wasFocus=!!s.inFocus;s.inFocus=true;}
+  if(action==='drop')Object.assign(d,reviewDetach(n));
+  reviewEdit(mode).dec[id]=d;saveAll();saveReviews();renderReview();
+}
+function reviewUndo(key,id){
+  const r=reviews[key],d=r&&r.dec&&r.dec[id];if(!d)return;
+  const n=findNode(id,goals);
+  if(d.a==='drop'&&!reviewReattach(id,d)){showNotify('ITS GOAL NO LONGER EXISTS');return;}
+  if(d.a==='move'&&n){n.deadline=d.from;if(!isWholeGoal(n))n.inFocus=d.wasFocus;}
+  if(d.a==='done'&&n&&n.done)toggleDone(id);
+  if(d.a==='focus'){const s=findNode(d.step,goals);if(s)s.inFocus=d.wasFocus;}
+  delete r.dec[id];saveAll();saveReviews();renderReview();
+}
+function reviewSetText(mode,field,v){reviewEdit(mode)[field]=v;saveReviews();}
+function reviewSetOutcome(key,v){const r=reviews[key];if(!r)return;r.outcome=r.outcome===v?'':v;saveReviews();renderReview();}
+function reviewToggleFocus(id){reviewSeen.add(id);toggleFocus(id);renderReview();}
+function reviewToggleHabit(i){const keep=habitViewDate;habitViewDate=addDays(TODAY,-1);toggleHabit(i);habitViewDate=keep;renderHabits();renderReview();}
+function setReviewMode(m){reviewMode=m;reviewReopened='';renderReview();window.scrollTo(0,0);}
+function reopenReview(){reviewReopened=reviewKey(reviewMode);renderReview();window.scrollTo(0,0);}
+function finishReview(mode){
+  const r=reviewEdit(mode),first=!r.xp;
+  r.done=Date.now();r.xp=true;reviewReopened='';
+  if(mode==='daily')r.focus=getAllFocusNodes().map(({n})=>({id:n.id,name:n.name}));
+  else{const from=reviewKey('weekly').slice(2),s=reviewStats(from,addDays(from,6));r.sum={finished:s.finished.length,sprints:s.sprints,habitPct:s.habitPct};}
+  saveReviews();
+  if(first)awardXP(mode==='daily'?10:30,mode==='daily'?'DAILY REVIEW':'WEEKLY REVIEW');
+  if(mode==='weekly'){setReviewMode(reviewDue('daily')?'daily':'weekly');showNotify('WEEKLY REVIEW DONE ✓');}
+  else if(reviewDue('weekly')){renderReview();window.scrollTo(0,0);showNotify('DAILY REVIEW DONE ✓');}
+  else{switchTab('goals');window.scrollTo(0,0);showNotify('DAILY REVIEW DONE ✓');}
+}
+
+// ── review views ──
+const rvCard=(label,body)=>`<div class="card"><div class="card-label">${label}</div>${body}</div>`;
+function rvCapped(id,rows,cap){
+  if(rows.length<=cap||reviewShowAll[id])return rows.join('');
+  return rows.slice(0,cap).join('')+`<button class="btn btn-xs" style="margin-top:10px" onclick="reviewShowAll['${id}']=true;renderReview()">Show ${rows.length-cap} more</button>`;
+}
+function rvResult(key,id,d){
+  const text={keep:'Kept as is',done:'Marked done',drop:'Dropped',focus:'In focus: '+esc(d.stepName||''),move:'Moved to '+(d.to===TODAY?'today':d.to?fmtDay(d.to):'')}[d.a]||'';
+  return`<div class="rv-result"><span>✓ ${text}</span><button class="btn btn-ghost btn-xs" onclick="reviewUndo('${key}','${id}')">${d.a==='drop'?'Restore':'Undo'}</button></div>`;
+}
+// Undecided items plus the ones already decided in this review, so every choice can still be undone here
+function rvDecisionRows(mode,items,test){
+  const key=reviewKey(mode),dec=reviewRec(mode).dec||{},rows=[];
+  items.filter(x=>!dec[x.n.id]).sort((a,b)=>(a.n.deadline||'')<(b.n.deadline||'')?-1:1).forEach(({n,g,whole})=>{
+    const late=n.deadline&&n.deadline<TODAY?gcalDaysBetween(n.deadline,TODAY):0,moved=timesMoved(n.id,key);
+    const info=[whole?(n.children.length?'Whole goal':''):esc(g.name),n.deadline?'due '+fmtDay(n.deadline):'',late?plural(late,'day')+' late':'',moved?'moved '+plural(moved,'time')+' before':''].filter(Boolean).join(' · ');
+    const act=(a,label,cls)=>`<button class="btn btn-xs${cls||''}" onclick="reviewDecide('${mode}','${n.id}','${a}')">${label}</button>`;
+    const canTick=!(whole&&n.children.length);
+    rows.push(`<div class="rv-item"><div class="rv-name">${esc(n.name)}</div>${info?`<div class="rv-sub">${info}</div>`:''}<div class="rv-acts">
+      ${canTick&&late?act('done','Already done'):''}${mode==='daily'?act('today','Do today'):''}${mode==='weekly'?act('keep','Keep'):''}${mode==='weekly'&&whole&&nextStep(n)?act('focus','Focus next step'):''}
+      <button class="btn btn-xs" onclick="reviewDecide('${mode}','${n.id}','move','${addDays(TODAY,7)}')">+1 week</button>
+      ${dateFieldHTML({kind:'review',id:n.id,field:mode,value:''})}${act('drop','Drop',' btn-danger')}</div></div>`);
+  });
+  Object.keys(dec).filter(id=>test(dec[id])).forEach(id=>rows.push(`<div class="rv-item"><div class="rv-name">${esc(dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`));
+  return rows;
+}
+function rvPromise(key,intro){
+  const r=reviews[key];if(!r||!(r.note||'').trim())return'';
+  return`<div class="rv-quote"><div class="rv-sub">${intro}</div><div class="rv-text">${esc(r.note)}</div><div class="rv-chips">${Object.keys(REVIEW_OUTCOMES).map(v=>`<button class="dur-btn${r.outcome===v?' on':''}" aria-pressed="${r.outcome===v}" onclick="reviewSetOutcome('${key}','${v}')">${REVIEW_OUTCOMES[v]}</button>`).join('')}</div></div>`;
+}
+function rvField(mode,field,label,hint){return`<div class="ai-field"><label for="rv-${mode}-${field}">${label}</label><textarea class="inp" rows="2" id="rv-${mode}-${field}" placeholder="${hint}" oninput="reviewSetText('${mode}','${field}',this.value)">${esc(reviewRec(mode)[field]||'')}</textarea></div>`;}
+
+function renderDailyReview(){
+  const yesterday=addDays(TODAY,-1),lastKey=lastReviewKey('daily'),lastDay=lastKey.slice(2);
+  // look back to the last review so nothing is lost after a gap, but a week at most
+  const from=lastDay&&lastDay<yesterday?(lastDay>addDays(TODAY,-7)?lastDay:addDays(TODAY,-7)):yesterday;
+  const s=reviewStats(from,yesterday),last=reviews[lastKey];
+  const doneList=s.finished.length?`<div class="rv-text">Finished: ${s.finished.slice(0,8).map(esc).join(', ')}${s.finished.length>8?' and '+(s.finished.length-8)+' more':''}</div>`:'<div class="rv-text">No steps finished.</div>';
+  const sprintLine=s.sprints?`<div class="rv-sub">${plural(s.sprints,'sprint')}, ${s.minutes} min of focus</div>`:'';
+  const planned=last&&(last.focus||[]).length?`<div class="rv-sub" style="margin-top:8px">Planned focus: ${last.focus.map(f=>{const n=findNode(f.id,goals),ok=n?n.done:history.some(h=>h.type==='goal'&&h.id===f.id);return(ok?'✓ ':'○ ')+esc(n?n.name:f.name);}).join(' · ')}</div>`:'';
+  const log=getHlog()[yesterday]||{},hs=habits.map((h,i)=>({h,i})).filter(x=>!x.h.created||x.h.created<=yesterday);
+  const habitRow=hs.length?`<div class="rv-sub" style="margin-top:12px">Yesterday's habits. Tap any you did but forgot to tick.</div><div class="rv-chips">${hs.map(({h,i})=>`<button class="dur-btn${log[h.id]?' on':''}" aria-pressed="${!!log[h.id]}" onclick="reviewToggleHabit(${i})">${log[h.id]?'✓ ':''}${esc(h.name)}</button>`).join('')}</div>`:'';
+  const open=reviewOpenItems(),overdue=rvDecisionRows('daily',open.filter(x=>x.n.deadline&&x.n.deadline<TODAY),()=>true);
+
+  const soon=addDays(TODAY,7),next=new Set(goals.filter(g=>!goalFinished(g)).map(g=>nextStep(g)).filter(Boolean).map(n=>n.id));
+  const steps=open.filter(x=>!x.whole),dueSoon=x=>x.n.deadline&&x.n.deadline>=TODAY&&x.n.deadline<=soon;
+  const must=steps.filter(x=>x.n.inFocus||reviewSeen.has(x.n.id));must.forEach(x=>reviewSeen.add(x.n.id));
+  const extra=steps.filter(x=>!must.includes(x)&&!(x.n.deadline&&x.n.deadline<TODAY)&&(dueSoon(x)||next.has(x.n.id))).sort((a,b)=>(a.n.deadline||'9')<(b.n.deadline||'9')?-1:(a.n.deadline||'9')>(b.n.deadline||'9')?1:0);
+  const picks=must.concat(extra.slice(0,Math.max(0,REVIEW_FOCUS_CAP-must.length))),chosen=steps.filter(x=>x.n.inFocus).length;
+  const order=new Map(steps.map((x,i)=>[x.n.id,i]));picks.sort((a,b)=>(a.n.deadline||'9')<(b.n.deadline||'9')?-1:(a.n.deadline||'9')>(b.n.deadline||'9')?1:order.get(a.n.id)-order.get(b.n.id));
+  const focus=picks.length?picks.map(({n,g})=>`<button class="rv-pick" aria-pressed="${!!n.inFocus}" onclick="reviewToggleFocus('${n.id}')"><span class="p-dot${n.inFocus?' done':''}"></span><span><span class="rv-name">${esc(n.name)}</span><br><span class="rv-sub">${esc(g.name)}${n.deadline?' · due '+(n.deadline===TODAY?'today':fmtDay(n.deadline)):''}</span></span></button>`).join(''):'<div class="rv-text">No open steps yet. Add steps to a goal and they will show up here.</div>';
+  const count=chosen>REVIEW_FOCUS_MAX?`<div class="rv-sub" style="color:var(--peach-text);margin-bottom:6px">${chosen} chosen. A shorter list is easier to finish, so consider unticking some.</div>`:`<div class="rv-sub" style="margin-bottom:6px">Pick up to ${REVIEW_FOCUS_MAX}. ${chosen} chosen.</div>`;
+  const week=reviews['w:'+addDays(weekStartOf(TODAY),-7)],weekNote=week&&week.done&&(week.note||'').trim()?`<div class="rv-sub" style="margin-bottom:12px">This week's change: ${esc(week.note)}</div>`:'';
+  return rvCard(from===yesterday?'Yesterday':'Since '+fmtDay(from),doneList+sprintLine+planned+habitRow+(last?rvPromise(lastKey,(lastDay===yesterday?'Yesterday':'On '+fmtDay(lastDay))+' you wrote:'):''))
+    +(overdue.length?rvCard('Overdue: decide what happens',rvCapped('overdue',overdue,REVIEW_LIST_CAP)):'')
+    +rvCard("Today's focus",count+focus)
+    +rvCard('One thing to do differently',weekNote+rvField('daily','note','Today I will','e.g. start the first sprint before opening messages'))
+    +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('daily')">Start the day</button>`;
+}
+function renderWeeklyReview(){
+  const from=reviewKey('weekly').slice(2),to=addDays(from,6),s=reviewStats(from,to),p=reviewStats(addDays(from,-7),addDays(from,-1));
+  const stat=(v,was,label)=>`<div class="rv-stat"><b>${v===null?'–':v}</b><span>${label}<br>was ${was===null?'–':was}</span></div>`;
+  const numbers=`<div class="rv-stats">${stat(s.finished.length,p.finished.length,'finished')}${stat(s.sprints,p.sprints,'sprints')}${stat(s.minutes,p.minutes,'focus min')}${stat(s.habitPct===null?null:s.habitPct+'%',p.habitPct===null?null:p.habitPct+'%','habits')}</div>`;
+  const finished=s.finished.length?`<div class="rv-text" style="margin-top:12px">${s.finished.map(n=>'✓ '+esc(n)).join('<br>')}</div>`:'';
+  const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span>${esc(x.h.name)}</span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span><b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b></div>`).join('');
+  const open=reviewOpenItems(),late=open.filter(x=>x.n.deadline&&x.n.deadline<=to&&x.n.deadline<TODAY),lateIds=new Set(late.map(x=>x.n.id));
+  const idle=open.filter(x=>x.whole&&!lateIds.has(x.n.id)&&!goalTouched(x.n,from,to));
+  const slipped=rvDecisionRows('weekly',late,d=>d.from&&d.from<=to),idleRows=rvDecisionRows('weekly',idle,d=>!(d.from&&d.from<=to));
+  const handled=[...new Map(Object.keys(reviews).filter(k=>k[0]==='d'&&k.slice(2)>=from).sort().flatMap(k=>Object.entries(reviews[k].dec||{})).filter(([,d])=>d.a==='move'&&d.from<=to&&d.to>to)).values()];
+  const handledRow=handled.length?`<div class="rv-sub"${slipped.length?' style="margin-top:12px"':''}>Already moved in daily reviews: ${handled.map(d=>esc(d.name)+' (to '+fmtShort(d.to)+')').join(', ')}</div>`:'';
+  const daily=[];for(let d=from;d<=to;d=addDays(d,1)){const r=reviews['d:'+d];if(r&&r.done)daily.push([d,r]);}
+  const notes=daily.filter(([,r])=>(r.note||'').trim()).map(([d,r])=>`<div class="rv-item"><div class="rv-text">${esc(r.note)}</div><div class="rv-sub">${fmtDay(d)}${r.outcome?' · '+REVIEW_OUTCOMES[r.outcome]:''}</div></div>`).join('');
+  const lastKey=lastReviewKey('weekly'),sunday=addDays(to,7);
+  const coming=open.filter(x=>x.n.deadline>=TODAY&&x.n.deadline<=sunday).sort((a,b)=>a.n.deadline<b.n.deadline?-1:1).map(({n,g,whole})=>`<div class="rv-item"><div class="rv-name">${esc(n.name)}</div><div class="rv-sub">${fmtDay(n.deadline)}${whole?'':' · '+esc(g.name)}</div></div>`);
+  return rvCard(fmtShort(from)+' to '+fmtShort(to),numbers+finished+(lastKey?rvPromise(lastKey,'Your change for that week:'):''))
+    +(habitRows?rvCard('Habits',habitRows):'')
+    +(slipped.length||handledRow?rvCard('Slipped',rvCapped('slipped',slipped,REVIEW_LIST_CAP)+handledRow):'')
+    +(idleRows.length?rvCard('Goals with no logged activity',rvCapped('idle',idleRows,REVIEW_LIST_CAP)):'')
+    +rvCard('Daily reviews: '+daily.length+' of 7',notes||'<div class="rv-sub">Notes from your daily reviews will be collected here.</div>')
+    +(coming.length?rvCard('Due by '+fmtDay(sunday),rvCapped('coming',coming,REVIEW_LIST_CAP)):'')
+    +rvCard('Learn and adjust',rvField('weekly','worked','What worked','e.g. sprints right after breakfast')+rvField('weekly','note','One change for the coming week','e.g. no meetings before 11'))
+    +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('weekly')">Finish weekly review</button>`;
+}
+function renderReviewDone(mode){
+  const key=reviewKey(mode),r=reviews[key],streak=reviewStreak(),dec=r.dec||{};
+  const focus=mode==='daily'?getAllFocusNodes().map(({n})=>`<div class="rv-text">○ ${esc(n.name)}</div>`).join(''):'';
+  const note=(r.note||'').trim()?`<div class="rv-quote"><div class="rv-sub">${mode==='daily'?'Today I will':'One change for the coming week'}</div><div class="rv-text">${esc(r.note)}</div></div>`:'';
+  const choices=Object.keys(dec).map(id=>`<div class="rv-item"><div class="rv-name">${esc(dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`).join('');
+  const other=mode==='daily'?'weekly':'daily';
+  return rvCard(mode==='daily'?'Done for today':'Weekly review done',(mode==='daily'&&streak>1?`<div class="rv-sub" style="margin-bottom:8px">${streak} days in a row</div>`:'')+(focus||(mode==='daily'?'<div class="rv-text">No focus steps left.</div>':''))+note
+      +`<div class="rv-acts" style="margin-top:14px">${reviewDue(other)?`<button class="btn btn-purple btn-xs" onclick="setReviewMode('${other}')">Do the ${other} review</button>`:''}<button class="btn btn-xs" onclick="switchTab('goals')">Go to goals</button><button class="btn btn-ghost btn-xs" onclick="reopenReview()">Edit review</button></div>`)
+    +(choices?rvCard('What you decided',choices):'');
+}
+function renderPastReviews(mode){
+  const cur=reviewKey(mode),keys=Object.keys(reviews).filter(k=>k[0]===cur[0]&&k<cur&&reviews[k].done).sort().reverse().slice(0,12);
+  if(!keys.length)return'';
+  return`<div class="card rv-past"><div class="card-label">Past reviews</div>${keys.map(k=>{const r=reviews[k],d=k.slice(2),dec=r.dec||{};
+    const lines=[r.sum?`${r.sum.finished} finished, ${plural(r.sum.sprints,'sprint')}${r.sum.habitPct===null?'':', habits '+r.sum.habitPct+'%'}`:'',(r.focus||[]).length?'Focus: '+r.focus.map(f=>esc(f.name)).join(', '):'',(r.worked||'').trim()?'What worked: '+esc(r.worked):'',(r.note||'').trim()?'Change: '+esc(r.note)+(r.outcome?' ('+REVIEW_OUTCOMES[r.outcome]+')':''):''].filter(Boolean);
+    const dropped=Object.keys(dec).filter(id=>dec[id].a==='drop').map(id=>`<div class="rv-name">${esc(dec[id].name)}</div>${rvResult(k,id,dec[id])}`).join('');
+    return`<details><summary>${mode==='daily'?fmtDay(d):fmtShort(d)+' to '+fmtShort(addDays(d,6))}</summary><div class="rv-sub" style="padding-bottom:8px">${lines.join('<br>')||'No notes.'}</div>${dropped}</details>`;}).join('')}</div>`;
+}
+function renderReview(){
+  updateReviewDot();
+  const el=document.getElementById('review-content');if(!el)return;
+  document.getElementById('review-modes').innerHTML=['daily','weekly'].map(m=>`<button class="dur-btn${m===reviewMode?' on':''}" aria-pressed="${m===reviewMode}" onclick="setReviewMode('${m}')">${reviewDue(m)?'':'✓ '}${m==='daily'?'Daily':'Weekly'}</button>`).join('');
+  const done=!reviewDue(reviewMode)&&reviewReopened!==reviewKey(reviewMode);
+  el.innerHTML=(done?renderReviewDone(reviewMode):reviewMode==='daily'?renderDailyReview():renderWeeklyReview())+renderPastReviews(reviewMode);
+}
+
 resetGoalBaseline();
 switchTab('goals');
 
@@ -3020,6 +3303,8 @@ window.addEventListener('pagehide',function(){
   const sit=bpGetSit();if(sit.running){sit.elapsed=bpSitElapsed(sit);sit.startedAt=Date.now();bpSaveSit(sit);}
 });
 restoreTimerState();
+updateReviewDot();
+if(!openReviewLink())autoOpenReview();
 
   // Supabase Sync — per-record rows, content-hash dirty checks, incremental pulls
   (function(){
@@ -3027,7 +3312,7 @@ restoreTimerState();
     if(!TEST&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))return;
     var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',TN='life_tracker_data',U='default';
     if(TEST&&TEST.S)S=TEST.S;
-    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps'];
+    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews'];
     var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
     var DEBOUNCE={lt2_goals:4000,lt2_history:8000,lt2_hlog:3000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
@@ -3078,6 +3363,9 @@ restoreTimerState();
         var by={};v.forEach(function(e){var m=month(e);(by[m]=by[m]||[]).push(e);});
         Object.keys(by).forEach(function(m){o[k+'#'+m]=by[m];});return o;
       }
+      if(k==='lt2_reviews'&&v&&typeof v==='object'&&!Array.isArray(v)){   // one row per review; never tombstoned, reviews are only ever added or edited
+        Object.keys(v).forEach(function(r){if(/^[dw]:/.test(r))o['lt2_reviews#'+r]=v[r];});return o;
+      }
       o[k]=v;return o;
     }
     function mergeKey(lk,items){
@@ -3093,6 +3381,11 @@ restoreTimerState();
         });
         if(order){var pos={};order.forEach(function(id,n){pos[id]=n;});var rank=function(g){return pos[g.id]!==undefined?pos[g.id]:1e9;};arr=arr.map(function(g,n){return{g:g,n:n};}).sort(function(a,b){return rank(a.g)-rank(b.g)||a.n-b.n;}).map(function(x){return x.g;});}
         return arr;
+      }
+      if(lk==='lt2_reviews'){
+        var rv=cur&&typeof cur==='object'&&!Array.isArray(cur)?cur:{};
+        items.forEach(function(it){if(!it.tomb)rv[it.rk.slice('lt2_reviews#'.length)]=it.val;});
+        return rv;
       }
       if(lk==='lt2_hlog'){
         var o=cur&&typeof cur==='object'&&!Array.isArray(cur)?cur:{};
@@ -3182,6 +3475,7 @@ restoreTimerState();
         history=LS('lt2_history')||[];
         woops=LS('lt2_woops')||[];
         pins=LS('lt2_pins')||[];
+        reviews=loadReviews();
         if(typeof resetGoalBaseline==='function')resetGoalBaseline();
         sprintDur=LS('lt2_dur')||5;
         wheelActivePin=LS('lt2_wheel_pin')||'yellow';
@@ -3200,6 +3494,7 @@ restoreTimerState();
         if(typeof wheelTableRender==='function')wheelTableRender();
         if(typeof renderPinWallet==='function'){renderPinWallet();wheelUpdateSpinButton();}
         if(typeof bpRenderAll==='function')bpRenderAll();
+        renderReview();
         if(typeof restoreTimerState==='function')restoreTimerState();
       }catch(e){}
     }
@@ -3258,6 +3553,8 @@ restoreTimerState();
 
     // ── boot ──
     try{hashes=JSON.parse(lget(HKEY)||'{}')||{};wm=lget(WKEY)||'';}catch(e){hashes={};wm='';}
+    // A page from before reviews existed stores review rows wrongly but still marks them as synced: fetch any that are missing here again
+    (function(){var have=toRows('lt2_reviews',lget('lt2_reviews')||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)==='lt2_reviews'&&!(rk in have)){delete hashes[rk];wm='';}});})();
     KEYS.forEach(function(k){lastRaw[k]=lget(k);});           // values already on this device count as "seen"; rows are diffed by content hash
     window.addEventListener('load',function(){pull(true);});
     if(TEST&&TEST.bootNow)pull(true);
