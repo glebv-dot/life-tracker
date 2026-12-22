@@ -437,10 +437,14 @@ textarea.inp{resize:none;line-height:1.6}
 .rv-acts .datef{flex:1 1 150px;max-width:190px}
 .rv-result{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--accent-d);margin-top:4px}
 .rv-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.rv-pick{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer}
-.rv-pick:last-of-type{border-bottom:none}
-.rv-pick:focus-visible{outline:2px solid var(--accent-d);border-radius:8px}
-.rv-pick>span:last-child{flex:1;min-width:0}
+.rv-pick{display:flex;align-items:center;gap:2px;padding:4px 0;border-bottom:1px solid var(--border)}
+.rv-pick:last-child{border-bottom:none}
+.rv-pick>div{flex:1;min-width:0}
+.rv-check{all:unset;box-sizing:border-box;flex:none;width:44px;height:44px;margin-left:-13px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.rv-check:focus-visible{outline:2px solid var(--accent-d);border-radius:8px}
+.rv-link{all:unset;cursor:pointer;overflow-wrap:break-word;text-decoration:underline;text-decoration-color:var(--accent-mid);text-decoration-thickness:1.5px;text-underline-offset:3px}
+.rv-link:hover{color:var(--accent-d);text-decoration-color:var(--accent-d)}
+.rv-link:focus-visible{outline:2px solid var(--accent-d);border-radius:4px}
 .rv-quote{background:var(--accent-dim);border-left:3px solid var(--accent);border-radius:0 var(--radius-sm) var(--radius-sm) 0;padding:10px 12px;margin-top:12px}
 .rv-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .rv-stat{background:var(--bg2);border-radius:var(--radius-sm);padding:10px 4px;text-align:center}
@@ -964,7 +968,7 @@ let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
 
-function saveAll(){syncLinkedGoalDone();LSS('lt2_goals',packGoals(goals));LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();}
+function saveAll(){syncLinkedGoalDone();LSS('lt2_goals',packGoals(goals));LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();refreshOpenReview();}
 
 function toggleNodeDates(id){nodeDateState[id]=!nodeDateState[id];renderGoalContent();}
 function toggleGoalDates(id){
@@ -1066,7 +1070,7 @@ function calcFocusStreak(){
 function switchTab(t){
   ['review','fw','goals','calendar','habits','history','wheel','boredom'].forEach(x=>{document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('nav-'+x).classList.toggle('active',x===t);});
   if(t==='goals'){renderXPBar();renderGoalTabs();renderGoalContent();}
-  if(t==='review')renderReview();
+  if(t==='review'){renderReview();if(reviewScroll){window.scrollTo(0,reviewScroll);reviewScroll=0;}}
   if(t==='calendar')renderGoalCal();
   if(t==='habits'){renderHabits();renderHeatmap();renderCompound();}
   if(t==='history'){renderCalendar();renderHistory();}
@@ -2791,7 +2795,7 @@ function reviewOpenItems(){
 function nextStep(g){for(const n of g.children){if(n.done)continue;return n.children.length?nextStep(n)||n:n;}return null;}
 function reviewStats(from,to){
   const inRange=history.filter(h=>h.date>=from&&h.date<=to),sprints=inRange.filter(h=>h.type==='sprint');
-  const finished=[...new Map(inRange.filter(h=>h.type==='goal').map(h=>[h.id,h.name])).values()];
+  const finished=[...new Map(inRange.filter(h=>h.type==='goal').map(h=>[h.id,h])).values()];
   const log=getHlog(),days=[];for(let d=from;d<=to;d=addDays(d,1))days.push(d);
   const perHabit=habits.map(h=>{const span=days.filter(d=>!h.created||d>=h.created);return{h,days:days.map(d=>!!(log[d]&&log[d][h.id])),hit:span.filter(d=>log[d]&&log[d][h.id]).length,of:span.length};}).filter(x=>x.of);
   const of=perHabit.reduce((t,x)=>t+x.of,0),hit=perHabit.reduce((t,x)=>t+x.hit,0);
@@ -2803,6 +2807,17 @@ function goalTouched(g,from,to){
   const log=getHlog();for(let d=from;d<=to;d=addDays(d,1))if([...linked].some(h=>log[d]&&log[d][h]))return true;
   return false;
 }
+// A decision stands only while the goals still match it; changing the item in Goals puts it up for review again
+function decisionStands(id,d){
+  const n=findNode(id,goals);
+  if(d.a==='drop')return d.whole?!goals.some(g=>g.id===id):!n;
+  if(!n)return false;
+  if(d.a==='done')return n.done;
+  if(d.a==='move')return n.deadline===d.to;
+  if(d.a==='focus'){const s=findNode(d.step,goals);return!!s&&(s.inFocus||s.done);}
+  return true;
+}
+function liveDecisions(key){const dec=(reviews[key]||{}).dec||{},out={};Object.keys(dec).forEach(id=>{if(decisionStands(id,dec[id]))out[id]=dec[id];});return out;}
 function timesMoved(id,exceptKey){return Object.keys(reviews).filter(k=>k!==exceptKey&&((reviews[k].dec||{})[id]||{}).a==='move').length;}
 
 // ── review decisions ──
@@ -2824,7 +2839,7 @@ function reviewReattach(id,d){
   return placed;
 }
 function reviewDecide(mode,id,action,to){
-  const n=findNode(id,goals);if(!n||reviewRec(mode).dec&&reviewRec(mode).dec[id])return;
+  const n=findNode(id,goals);if(!n||liveDecisions(reviewKey(mode))[id])return;
   const home=isWholeGoal(n)?n:(goalsWith(id)[0]||n),d={a:action,name:n.name,goal:home===n?'':home.name,from:n.deadline||''};
   if(action==='move'||action==='today'){
     if(action==='today'){d.a='move';to=TODAY;}
@@ -2849,7 +2864,8 @@ function reviewUndo(key,id){
 function reviewSetText(mode,field,v){reviewEdit(mode)[field]=v;saveReviews();}
 function reviewSetOutcome(key,v){const r=reviews[key];if(!r)return;r.outcome=r.outcome===v?'':v;saveReviews();renderReview();}
 function reviewToggleFocus(id){reviewSeen.add(id);toggleFocus(id);renderReview();}
-function reviewToggleHabit(i){const keep=habitViewDate;habitViewDate=addDays(TODAY,-1);toggleHabit(i);habitViewDate=keep;renderHabits();renderReview();}
+function reviewToggleHabit(i,day){const keep=habitViewDate;habitViewDate=day;toggleHabit(i);habitViewDate=keep;renderHabits();renderReview();}
+function reviewToggleDone(id){toggleDone(id);renderReview();}
 function setReviewMode(m){reviewMode=m;reviewReopened='';renderReview();window.scrollTo(0,0);}
 function reopenReview(){reviewReopened=reviewKey(reviewMode);renderReview();window.scrollTo(0,0);}
 function finishReview(mode){
@@ -2865,6 +2881,15 @@ function finishReview(mode){
 }
 
 // ── review views ──
+let reviewScroll=0;
+// Names in the review open the goal or step they stand for; coming back returns to the same place
+function openReviewItem(id){
+  const n=findNode(id,goals);if(!n)return;
+  reviewScroll=window.scrollY;
+  if(isWholeGoal(n))openGoalNode(id);else openGoalNode(goalsWith(id)[0].id,id);
+}
+function openReviewHabit(id){reviewScroll=window.scrollY;openHabit(id);}
+const rvLink=(id,name)=>{const n=findNode(id,goals);return n?`<button class="rv-link" onclick="openReviewItem('${id}')" title="Open in Goals">${esc(n.name)}</button>`:esc(name||'');};
 const rvCard=(label,body)=>`<div class="card"><div class="card-label">${label}</div>${body}</div>`;
 function rvCapped(id,rows,cap){
   if(rows.length<=cap||reviewShowAll[id])return rows.join('');
@@ -2876,18 +2901,18 @@ function rvResult(key,id,d){
 }
 // Undecided items plus the ones already decided in this review, so every choice can still be undone here
 function rvDecisionRows(mode,items,test){
-  const key=reviewKey(mode),dec=reviewRec(mode).dec||{},rows=[];
+  const key=reviewKey(mode),dec=liveDecisions(key),rows=[];
   items.filter(x=>!dec[x.n.id]).sort((a,b)=>(a.n.deadline||'')<(b.n.deadline||'')?-1:1).forEach(({n,g,whole})=>{
     const late=n.deadline&&n.deadline<TODAY?gcalDaysBetween(n.deadline,TODAY):0,moved=timesMoved(n.id,key);
-    const info=[whole?(n.children.length?'Whole goal':''):esc(g.name),n.deadline?'due '+fmtDay(n.deadline):'',late?plural(late,'day')+' late':'',moved?'moved '+plural(moved,'time')+' before':''].filter(Boolean).join(' · ');
+    const info=[whole?(n.children.length?'Whole goal':''):rvLink(g.id),n.deadline?'due '+fmtDay(n.deadline):'',late?plural(late,'day')+' late':'',moved?'moved '+plural(moved,'time')+' before':''].filter(Boolean).join(' · ');
     const act=(a,label,cls)=>`<button class="btn btn-xs${cls||''}" onclick="reviewDecide('${mode}','${n.id}','${a}')">${label}</button>`;
     const canTick=!(whole&&n.children.length);
-    rows.push(`<div class="rv-item"><div class="rv-name">${esc(n.name)}</div>${info?`<div class="rv-sub">${info}</div>`:''}<div class="rv-acts">
+    rows.push(`<div class="rv-item"><div class="rv-name">${rvLink(n.id)}</div>${info?`<div class="rv-sub">${info}</div>`:''}<div class="rv-acts">
       ${canTick&&late?act('done','Already done'):''}${mode==='daily'?act('today','Do today'):''}${mode==='weekly'?act('keep','Keep'):''}${mode==='weekly'&&whole&&nextStep(n)?act('focus','Focus next step'):''}
       <button class="btn btn-xs" onclick="reviewDecide('${mode}','${n.id}','move','${addDays(TODAY,7)}')">+1 week</button>
       ${dateFieldHTML({kind:'review',id:n.id,field:mode,value:''})}${act('drop','Drop',' btn-danger')}</div></div>`);
   });
-  Object.keys(dec).filter(id=>test(dec[id])).forEach(id=>rows.push(`<div class="rv-item"><div class="rv-name">${esc(dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`));
+  Object.keys(dec).filter(id=>test(dec[id])).forEach(id=>rows.push(`<div class="rv-item"><div class="rv-name">${rvLink(id,dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`));
   return rows;
 }
 function rvPromise(key,intro){
@@ -2896,16 +2921,25 @@ function rvPromise(key,intro){
 }
 function rvField(mode,field,label,hint){return`<div class="ai-field"><label for="rv-${mode}-${field}">${label}</label><textarea class="inp" rows="2" id="rv-${mode}-${field}" placeholder="${hint}" oninput="reviewSetText('${mode}','${field}',this.value)">${esc(reviewRec(mode)[field]||'')}</textarea></div>`;}
 
+function rvHabits(day){
+  const log=getHlog()[day]||{};
+  return habits.map((h,i)=>({h,i})).filter(x=>!x.h.created||x.h.created<=day).map(({h,i})=>`<button class="dur-btn${log[h.id]?' on':''}" aria-pressed="${!!log[h.id]}" onclick="reviewToggleHabit(${i},'${day}')">${log[h.id]?'✓ ':''}${esc(h.name)}</button>`).join('');
+}
+function rvToday(){
+  const s=reviewStats(TODAY,TODAY),chips=rvHabits(TODAY);
+  const finished=s.finished.length?`<div class="rv-text">Finished: ${s.finished.map(h=>rvLink(h.id,h.name)).join(', ')}</div>`:'';
+  const sprints=s.sprints?`<div class="rv-sub">${plural(s.sprints,'sprint')}, ${s.minutes} min of focus</div>`:'';
+  return finished||sprints||chips?rvCard('Today so far',finished+sprints+(chips?`<div class="rv-chips"${finished||sprints?'':' style="margin-top:0"'}>${chips}</div>`:'')):'';
+}
 function renderDailyReview(){
   const yesterday=addDays(TODAY,-1),lastKey=lastReviewKey('daily'),lastDay=lastKey.slice(2);
   // look back to the last review so nothing is lost after a gap, but a week at most
   const from=lastDay&&lastDay<yesterday?(lastDay>addDays(TODAY,-7)?lastDay:addDays(TODAY,-7)):yesterday;
   const s=reviewStats(from,yesterday),last=reviews[lastKey];
-  const doneList=s.finished.length?`<div class="rv-text">Finished: ${s.finished.slice(0,8).map(esc).join(', ')}${s.finished.length>8?' and '+(s.finished.length-8)+' more':''}</div>`:'<div class="rv-text">No steps finished.</div>';
+  const doneList=s.finished.length?`<div class="rv-text">Finished: ${s.finished.slice(0,8).map(h=>rvLink(h.id,h.name)).join(', ')}${s.finished.length>8?' and '+(s.finished.length-8)+' more':''}</div>`:'<div class="rv-text">No steps finished.</div>';
   const sprintLine=s.sprints?`<div class="rv-sub">${plural(s.sprints,'sprint')}, ${s.minutes} min of focus</div>`:'';
-  const planned=last&&(last.focus||[]).length?`<div class="rv-sub" style="margin-top:8px">Planned focus: ${last.focus.map(f=>{const n=findNode(f.id,goals),ok=n?n.done:history.some(h=>h.type==='goal'&&h.id===f.id);return(ok?'✓ ':'○ ')+esc(n?n.name:f.name);}).join(' · ')}</div>`:'';
-  const log=getHlog()[yesterday]||{},hs=habits.map((h,i)=>({h,i})).filter(x=>!x.h.created||x.h.created<=yesterday);
-  const habitRow=hs.length?`<div class="rv-sub" style="margin-top:12px">Yesterday's habits. Tap any you did but forgot to tick.</div><div class="rv-chips">${hs.map(({h,i})=>`<button class="dur-btn${log[h.id]?' on':''}" aria-pressed="${!!log[h.id]}" onclick="reviewToggleHabit(${i})">${log[h.id]?'✓ ':''}${esc(h.name)}</button>`).join('')}</div>`:'';
+  const planned=last&&(last.focus||[]).length?`<div class="rv-sub" style="margin-top:8px">Planned focus: ${last.focus.map(f=>{const n=findNode(f.id,goals),ok=n?n.done:history.some(h=>h.type==='goal'&&h.id===f.id);return(ok?'✓ ':'○ ')+rvLink(f.id,f.name);}).join(' · ')}</div>`:'';
+  const chips=rvHabits(yesterday),habitRow=chips?`<div class="rv-sub" style="margin-top:12px">Yesterday's habits. Tap any you did but forgot to tick.</div><div class="rv-chips">${chips}</div>`:'';
   const open=reviewOpenItems(),overdue=rvDecisionRows('daily',open.filter(x=>x.n.deadline&&x.n.deadline<TODAY),()=>true);
 
   const soon=addDays(TODAY,7),next=new Set(goals.filter(g=>!goalFinished(g)).map(g=>nextStep(g)).filter(Boolean).map(n=>n.id));
@@ -2914,12 +2948,13 @@ function renderDailyReview(){
   const extra=steps.filter(x=>!must.includes(x)&&!(x.n.deadline&&x.n.deadline<TODAY)&&(dueSoon(x)||next.has(x.n.id))).sort((a,b)=>(a.n.deadline||'9')<(b.n.deadline||'9')?-1:(a.n.deadline||'9')>(b.n.deadline||'9')?1:0);
   const picks=must.concat(extra.slice(0,Math.max(0,REVIEW_FOCUS_CAP-must.length))),chosen=steps.filter(x=>x.n.inFocus).length;
   const order=new Map(steps.map((x,i)=>[x.n.id,i]));picks.sort((a,b)=>(a.n.deadline||'9')<(b.n.deadline||'9')?-1:(a.n.deadline||'9')>(b.n.deadline||'9')?1:order.get(a.n.id)-order.get(b.n.id));
-  const focus=picks.length?picks.map(({n,g})=>`<button class="rv-pick" aria-pressed="${!!n.inFocus}" onclick="reviewToggleFocus('${n.id}')"><span class="p-dot${n.inFocus?' done':''}"></span><span><span class="rv-name">${esc(n.name)}</span><br><span class="rv-sub">${esc(g.name)}${n.deadline?' · due '+(n.deadline===TODAY?'today':fmtDay(n.deadline)):''}</span></span></button>`).join(''):'<div class="rv-text">No open steps yet. Add steps to a goal and they will show up here.</div>';
+  const focus=picks.length?picks.map(({n,g})=>`<div class="rv-pick"><button class="rv-check" aria-pressed="${!!n.inFocus}" aria-label="Focus today: ${esc(n.name)}" onclick="reviewToggleFocus('${n.id}')"><span class="p-dot${n.inFocus?' done':''}"></span></button><div><div class="rv-name">${rvLink(n.id)}</div><div class="rv-sub">${rvLink(g.id)}${n.deadline?' · due '+(n.deadline===TODAY?'today':fmtDay(n.deadline)):''}</div></div></div>`).join(''):'<div class="rv-text">No open steps yet. Add steps to a goal and they will show up here.</div>';
   const count=chosen>REVIEW_FOCUS_MAX?`<div class="rv-sub" style="color:var(--peach-text);margin-bottom:6px">${chosen} chosen. A shorter list is easier to finish, so consider unticking some.</div>`:`<div class="rv-sub" style="margin-bottom:6px">Pick up to ${REVIEW_FOCUS_MAX}. ${chosen} chosen.</div>`;
   const week=reviews['w:'+addDays(weekStartOf(TODAY),-7)],weekNote=week&&week.done&&(week.note||'').trim()?`<div class="rv-sub" style="margin-bottom:12px">This week's change: ${esc(week.note)}</div>`:'';
   return rvCard(from===yesterday?'Yesterday':'Since '+fmtDay(from),doneList+sprintLine+planned+habitRow+(last?rvPromise(lastKey,(lastDay===yesterday?'Yesterday':'On '+fmtDay(lastDay))+' you wrote:'):''))
     +(overdue.length?rvCard('Overdue: decide what happens',rvCapped('overdue',overdue,REVIEW_LIST_CAP)):'')
     +rvCard("Today's focus",count+focus)
+    +rvToday()
     +rvCard('One thing to do differently',weekNote+rvField('daily','note','Today I will','e.g. start the first sprint before opening messages'))
     +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('daily')">Start the day</button>`;
 }
@@ -2927,8 +2962,8 @@ function renderWeeklyReview(){
   const from=reviewKey('weekly').slice(2),to=addDays(from,6),s=reviewStats(from,to),p=reviewStats(addDays(from,-7),addDays(from,-1));
   const stat=(v,was,label)=>`<div class="rv-stat"><b>${v===null?'–':v}</b><span>${label}<br>was ${was===null?'–':was}</span></div>`;
   const numbers=`<div class="rv-stats">${stat(s.finished.length,p.finished.length,'finished')}${stat(s.sprints,p.sprints,'sprints')}${stat(s.minutes,p.minutes,'focus min')}${stat(s.habitPct===null?null:s.habitPct+'%',p.habitPct===null?null:p.habitPct+'%','habits')}</div>`;
-  const finished=s.finished.length?`<div class="rv-text" style="margin-top:12px">${s.finished.map(n=>'✓ '+esc(n)).join('<br>')}</div>`:'';
-  const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span>${esc(x.h.name)}</span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span><b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b></div>`).join('');
+  const finished=s.finished.length?`<div class="rv-text" style="margin-top:12px">${s.finished.map(h=>'✓ '+rvLink(h.id,h.name)).join('<br>')}</div>`:'';
+  const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span><button class="rv-link" onclick="openReviewHabit('${x.h.id}')" title="Open in Habits">${esc(x.h.name)}</button></span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span><b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b></div>`).join('');
   const open=reviewOpenItems(),late=open.filter(x=>x.n.deadline&&x.n.deadline<=to&&x.n.deadline<TODAY),lateIds=new Set(late.map(x=>x.n.id));
   const idle=open.filter(x=>x.whole&&!lateIds.has(x.n.id)&&!goalTouched(x.n,from,to));
   const slipped=rvDecisionRows('weekly',late,d=>d.from&&d.from<=to),idleRows=rvDecisionRows('weekly',idle,d=>!(d.from&&d.from<=to));
@@ -2937,7 +2972,7 @@ function renderWeeklyReview(){
   const daily=[];for(let d=from;d<=to;d=addDays(d,1)){const r=reviews['d:'+d];if(r&&r.done)daily.push([d,r]);}
   const notes=daily.filter(([,r])=>(r.note||'').trim()).map(([d,r])=>`<div class="rv-item"><div class="rv-text">${esc(r.note)}</div><div class="rv-sub">${fmtDay(d)}${r.outcome?' · '+REVIEW_OUTCOMES[r.outcome]:''}</div></div>`).join('');
   const lastKey=lastReviewKey('weekly'),sunday=addDays(to,7);
-  const coming=open.filter(x=>x.n.deadline>=TODAY&&x.n.deadline<=sunday).sort((a,b)=>a.n.deadline<b.n.deadline?-1:1).map(({n,g,whole})=>`<div class="rv-item"><div class="rv-name">${esc(n.name)}</div><div class="rv-sub">${fmtDay(n.deadline)}${whole?'':' · '+esc(g.name)}</div></div>`);
+  const coming=open.filter(x=>x.n.deadline>=TODAY&&x.n.deadline<=sunday).sort((a,b)=>a.n.deadline<b.n.deadline?-1:1).map(({n,g,whole})=>`<div class="rv-item"><div class="rv-name">${rvLink(n.id)}</div><div class="rv-sub">${fmtDay(n.deadline)}${whole?'':' · '+rvLink(g.id)}</div></div>`);
   return rvCard(fmtShort(from)+' to '+fmtShort(to),numbers+finished+(lastKey?rvPromise(lastKey,'Your change for that week:'):''))
     +(habitRows?rvCard('Habits',habitRows):'')
     +(slipped.length||handledRow?rvCard('Slipped',rvCapped('slipped',slipped,REVIEW_LIST_CAP)+handledRow):'')
@@ -2948,24 +2983,41 @@ function renderWeeklyReview(){
     +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('weekly')">Finish weekly review</button>`;
 }
 function renderReviewDone(mode){
-  const key=reviewKey(mode),r=reviews[key],streak=reviewStreak(),dec=r.dec||{};
-  const focus=mode==='daily'?getAllFocusNodes().map(({n})=>`<div class="rv-text">○ ${esc(n.name)}</div>`).join(''):'';
+  const key=reviewKey(mode),r=reviews[key],streak=reviewStreak(),dec=liveDecisions(key);
+  // what is in focus now, plus anything planned this morning that has been finished since
+  const steps=mode==='daily'?getAllFocusNodes().map(x=>x.n):[];
+  if(mode==='daily')(r.focus||[]).forEach(f=>{const n=findNode(f.id,goals);if(n&&n.done&&!steps.includes(n))steps.push(n);});
+  const focus=steps.map(n=>`<div class="rv-pick"><button class="rv-check" aria-pressed="${!!n.done}" aria-label="Done: ${esc(n.name)}" onclick="reviewToggleDone('${n.id}')"><span class="p-dot${n.done?' done':''}"></span></button><div class="p-name${n.done?' done':''}">${rvLink(n.id)}</div></div>`).join('');
   const note=(r.note||'').trim()?`<div class="rv-quote"><div class="rv-sub">${mode==='daily'?'Today I will':'One change for the coming week'}</div><div class="rv-text">${esc(r.note)}</div></div>`:'';
-  const choices=Object.keys(dec).map(id=>`<div class="rv-item"><div class="rv-name">${esc(dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`).join('');
+  const choices=Object.keys(dec).map(id=>`<div class="rv-item"><div class="rv-name">${rvLink(id,dec[id].name)}</div>${rvResult(key,id,dec[id])}</div>`).join('');
   const other=mode==='daily'?'weekly':'daily';
   return rvCard(mode==='daily'?'Done for today':'Weekly review done',(mode==='daily'&&streak>1?`<div class="rv-sub" style="margin-bottom:8px">${streak} days in a row</div>`:'')+(focus||(mode==='daily'?'<div class="rv-text">No focus steps left.</div>':''))+note
       +`<div class="rv-acts" style="margin-top:14px">${reviewDue(other)?`<button class="btn btn-purple btn-xs" onclick="setReviewMode('${other}')">Do the ${other} review</button>`:''}<button class="btn btn-xs" onclick="switchTab('goals')">Go to goals</button><button class="btn btn-ghost btn-xs" onclick="reopenReview()">Edit review</button></div>`)
+    +(mode==='daily'?rvToday():'')
     +(choices?rvCard('What you decided',choices):'');
 }
 function renderPastReviews(mode){
   const cur=reviewKey(mode),keys=Object.keys(reviews).filter(k=>k[0]===cur[0]&&k<cur&&reviews[k].done).sort().reverse().slice(0,12);
   if(!keys.length)return'';
-  return`<div class="card rv-past"><div class="card-label">Past reviews</div>${keys.map(k=>{const r=reviews[k],d=k.slice(2),dec=r.dec||{};
-    const lines=[r.sum?`${r.sum.finished} finished, ${plural(r.sum.sprints,'sprint')}${r.sum.habitPct===null?'':', habits '+r.sum.habitPct+'%'}`:'',(r.focus||[]).length?'Focus: '+r.focus.map(f=>esc(f.name)).join(', '):'',(r.worked||'').trim()?'What worked: '+esc(r.worked):'',(r.note||'').trim()?'Change: '+esc(r.note)+(r.outcome?' ('+REVIEW_OUTCOMES[r.outcome]+')':''):''].filter(Boolean);
+  return`<div class="card rv-past"><div class="card-label">Past reviews</div>${keys.map(k=>{const r=reviews[k],d=k.slice(2),dec=liveDecisions(k);
+    const lines=[r.sum?`${r.sum.finished} finished, ${plural(r.sum.sprints,'sprint')}${r.sum.habitPct===null?'':', habits '+r.sum.habitPct+'%'}`:'',(r.focus||[]).length?'Focus: '+r.focus.map(f=>rvLink(f.id,f.name)).join(', '):'',(r.worked||'').trim()?'What worked: '+esc(r.worked):'',(r.note||'').trim()?'Change: '+esc(r.note)+(r.outcome?' ('+REVIEW_OUTCOMES[r.outcome]+')':''):''].filter(Boolean);
     const dropped=Object.keys(dec).filter(id=>dec[id].a==='drop').map(id=>`<div class="rv-name">${esc(dec[id].name)}</div>${rvResult(k,id,dec[id])}`).join('');
     return`<details><summary>${mode==='daily'?fmtDay(d):fmtShort(d)+' to '+fmtShort(addDays(d,6))}</summary><div class="rv-sub" style="padding-bottom:8px">${lines.join('<br>')||'No notes.'}</div>${dropped}</details>`;}).join('')}</div>`;
 }
+// Keeps an open Review current when goals, habits or history change while it is on screen, without touching a field being typed in
+let reviewDrawn='',reviewRefreshT=null;
+const reviewSource=()=>['lt2_goals','lt2_habits','lt2_hlog','lt2_history'].map(k=>localStorage.getItem(k)).join('|');
+function refreshOpenReview(){
+  if(reviewRefreshT||!document.getElementById('tab-review').classList.contains('active'))return;
+  reviewRefreshT=setTimeout(()=>{
+    reviewRefreshT=null;
+    const a=document.activeElement;
+    if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){a.addEventListener('blur',refreshOpenReview,{once:true});return;}
+    if(reviewSource()!==reviewDrawn)renderReview();
+  },150);
+}
 function renderReview(){
+  reviewDrawn=reviewSource();
   updateReviewDot();
   const el=document.getElementById('review-content');if(!el)return;
   document.getElementById('review-modes').innerHTML=['daily','weekly'].map(m=>`<button class="dur-btn${m===reviewMode?' on':''}" aria-pressed="${m===reviewMode}" onclick="setReviewMode('${m}')">${reviewDue(m)?'':'✓ '}${m==='daily'?'Daily':'Weekly'}</button>`).join('');
@@ -3315,9 +3367,10 @@ if(!openReviewLink())autoOpenReview();
     var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews'];
     var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
-    var DEBOUNCE={lt2_goals:4000,lt2_history:8000,lt2_hlog:3000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
-    var DEFAULT_DEBOUNCE=2500,TOMB='x',HKEY='lt_sync_hashes',WKEY='lt_sync_wm',VKEY='lt_sync_ver',PULL_GAP=20000;
+    var DEBOUNCE={lt2_goals:1500,lt2_history:1500,lt2_hlog:800,lt2_habits:800,lt2_reviews:1000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
+    var DEFAULT_DEBOUNCE=2500,TOMB='x',HKEY='lt_sync_hashes',WKEY='lt_sync_wm',VKEY='lt_sync_ver',PULL_GAP=2000,POLL=5000,POLL_IDLE=15000,IDLE_AFTER=600000;
     var pending={},lastRaw={},hashes={},wm='',askedSecret=false,lastPull=0,pulling=false,hashSaveT=null;
+    var queued={},seen={},otherTab={},sending=0,sent=0,lastTouch=Date.now(),failures=0;
     var _set=Storage.prototype.setItem;
     function lget(k){try{return localStorage.getItem(k);}catch(e){return null;}}
     function lraw(k,v){try{_set.call(localStorage,k,v);}catch(e){}}
@@ -3413,6 +3466,7 @@ if(!openReviewLink())autoOpenReview();
     function upsert(batch,keepalive){
       var body=batch.map(function(b){return{user_id:U,data_key:b.rk,data_value:b.val};});
       var json=JSON.stringify(body);
+      sending++;sent++;
       return doFetch(S+'/rest/v1/'+TN+'?on_conflict=user_id,data_key',{method:'POST',headers:hdr(),keepalive:!!keepalive&&json.length<60000,body:json})
         .then(function(r){
           if(r.ok){batch.forEach(function(b){hashes[b.rk]=b.h;});saveHashes();return true;}
@@ -3422,10 +3476,10 @@ if(!openReviewLink())autoOpenReview();
             if(s){lraw('lt_sync_secret',s);askedSecret=false;return upsert(batch,keepalive);}
           }
           return false;
-        }).catch(function(){return false;});
+        }).catch(function(){return false;}).then(function(ok){sending--;return ok;});
     }
     function flushKey(k,keepalive){
-      clearTimeout(pending[k]);delete pending[k];
+      clearTimeout(pending[k]);delete pending[k];delete queued[k];
       var raw=lget(k);if(raw===null)return Promise.resolve();
       lastRaw[k]=raw;
       var rows=toRows(k,raw);if(!rows)return Promise.resolve();
@@ -3437,15 +3491,16 @@ if(!openReviewLink())autoOpenReview();
       return chunks.reduce(function(p,c){return p.then(function(){return upsert(c,keepalive);});},Promise.resolve());
     }
     function flushAll(keepalive){return Promise.all(KEYS.map(function(k){return flushKey(k,keepalive);}));}
-    function queue(k){
-      clearTimeout(pending[k]);
+    function queue(k,v){
+      if(pending[k]!==undefined&&queued[k]===v)return;   // a running timer re-saves everything each second: that must not keep postponing the upload
+      queued[k]=v;clearTimeout(pending[k]);
       pending[k]=setTimeout(function(){flushKey(k);},DEBOUNCE[k]||DEFAULT_DEBOUNCE);
     }
 
     // Catch every localStorage write; skip unchanged raw values cheaply, real change detection happens per row via content hashes
     Storage.prototype.setItem=function(k,v){
       _set.call(this,k,v);
-      if(this===localStorage&&KEYS.indexOf(k)!==-1&&v!==lastRaw[k])queue(k);
+      if(this===localStorage&&KEYS.indexOf(k)!==-1&&v!==lastRaw[k])queue(k,v);
     };
     function leave(){flushAll(true);}
     window.addEventListener('pagehide',leave);
@@ -3504,6 +3559,13 @@ if(!openReviewLink())autoOpenReview();
       rows.forEach(function(r){if(r.updated_at&&r.updated_at>maxTs)maxTs=r.updated_at;});
       // legacy whole-blob fallback: only when no per-record rows exist for that key yet
       var present={};rows.forEach(function(r){if(r.data_key.indexOf('#')>0||r.data_key==='lt2_goals_order')present[ownerOf(r.data_key)]=1;});
+      rows.forEach(function(r){seen[r.data_key]=r.updated_at;});
+      var localRows={};
+      function dirty(lk,rk){   // this very record has a local edit, from here or another tab, that is still waiting to upload
+        if(pending[lk]===undefined&&lget(lk)===lastRaw[lk]&&!(Date.now()-(otherTab[lk]||0)<10000))return false;
+        var l=localRows[lk]||(localRows[lk]=toRows(lk,lget(lk)||'null')||{});
+        return rk in l?hashes[rk]!==rowHash(l[rk]):(hashes[rk]!==undefined&&hashes[rk]!==TOMB);
+      }
       var expanded=[];
       rows.forEach(function(r){
         if(LEGACY.indexOf(r.data_key)!==-1){
@@ -3517,7 +3579,7 @@ if(!openReviewLink())autoOpenReview();
       expanded.forEach(function(r){
         var rk=r.data_key,lk=ownerOf(rk),tomb=isTomb(r.data_value),h=tomb?TOMB:rowHash(r.data_value);
         if(hashes[rk]===h)return;
-        if(pending[lk]!==undefined)return;                    // unsent local edits win; they upload on the next flush
+        if(dirty(lk,rk))return;                               // unsent local edits win; they upload on the next flush. Other records still apply
         hashes[rk]=h;(byKey[lk]=byKey[lk]||[]).push({rk:rk,val:r.data_value,tomb:tomb,legacy:!!r.legacy});changed[lk]=1;
       });
       Object.keys(byKey).forEach(function(lk){
@@ -3534,7 +3596,8 @@ if(!openReviewLink())autoOpenReview();
       if(pulling)return Promise.resolve();
       var now=Date.now();if(!force&&now-lastPull<PULL_GAP)return Promise.resolve();
       if(userBusy())return Promise.resolve();
-      pulling=true;lastPull=now;
+      if(sending)return Promise.resolve();                    // an upload is on its way: what we would read could be older than it
+      pulling=true;lastPull=now;var sentBefore=sent;
       var full=!wm||lget(VKEY)!=='2';
       var q='?user_id=eq.'+U+'&select=data_key,data_value,updated_at&order=updated_at.asc';
       if(!full)q+='&updated_at=gte.'+encodeURIComponent(isoMinus(wm,2000))+'&data_key=not.in.('+LEGACY.join(',')+')';
@@ -3543,12 +3606,38 @@ if(!openReviewLink())autoOpenReview();
         .then(function(rows){
           pulling=false;
           if(!Array.isArray(rows))return;
+          if(sent!==sentBefore)return;                        // something was uploaded meanwhile, so this answer may be out of date
           if(userBusy())return;                               // don't swap data under an active edit; retry on next trigger
           var changed=rows.length?applyRows(rows,full):false;
           if(changed)hydrateApp();
           return flushAll();                                  // push anything local-only (first run, offline edits)
         }).catch(function(){pulling=false;});
     }
+    // ── live updates ──  while the page is visible, ask for changed record names only, and pull when there is one we have not seen
+    function poll(){
+      if(document.hidden||pulling||sending||userBusy())return Promise.resolve();
+      if(!wm)return pull(true);
+      return doFetch(S+'/rest/v1/'+TN+'?user_id=eq.'+U+'&select=data_key,updated_at&updated_at=gte.'+encodeURIComponent(isoMinus(wm,2000))+'&data_key=not.in.('+LEGACY.join(',')+')',{headers:hdr()})
+        .then(function(r){if(!r.ok)throw 0;return r.json();})
+        .then(function(rows){failures=0;if(Array.isArray(rows)&&rows.some(function(r){return seen[r.data_key]!==r.updated_at;}))return pull(true);})
+        .catch(function(){failures++;});
+    }
+    function schedulePoll(){setTimeout(function(){poll().then(schedulePoll,schedulePoll);},Math.min(60000,(Date.now()-lastTouch>IDLE_AFTER?POLL_IDLE:POLL)*Math.pow(2,failures)));}
+    ['pointerdown','keydown'].forEach(function(e){document.addEventListener(e,function(){lastTouch=Date.now();},true);});
+    // The same app open in another tab of this browser shares its storage: take over what that tab saved
+    var tabDirty=false;
+    function adoptTab(){if(!tabDirty)return;if(userBusy()){setTimeout(adoptTab,1000);return;}tabDirty=false;hydrateApp();}
+    window.addEventListener('storage',function(e){
+      if(e.storageArea!==localStorage||e.newValue===null)return;
+      if(e.key===HKEY){try{hashes=JSON.parse(e.newValue)||{};}catch(x){}return;}
+      if(e.key===WKEY){wm=e.newValue;return;}
+      if(KEYS.indexOf(e.key)===-1)return;
+      lastRaw[e.key]=e.newValue;otherTab[e.key]=Date.now();
+      if(e.key==='lt2_timers'){timers=LS('lt2_timers')||{};return;}   // changes every second while a timer runs; no redraw
+      if(e.key==='bp_sit')return;
+      if(!tabDirty){tabDirty=true;setTimeout(adoptTab,200);}
+    });
+
     if(TEST){TEST.api={toRows:toRows,mergeKey:mergeKey,flushKey:flushKey,flushAll:flushAll,pull:pull,hashes:function(){return hashes;},wm:function(){return wm;},canon:canon,rowHash:rowHash,pendingCount:function(){return Object.keys(pending).length;}};}
 
     // ── boot ──
@@ -3556,7 +3645,7 @@ if(!openReviewLink())autoOpenReview();
     // A page from before reviews existed stores review rows wrongly but still marks them as synced: fetch any that are missing here again
     (function(){var have=toRows('lt2_reviews',lget('lt2_reviews')||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)==='lt2_reviews'&&!(rk in have)){delete hashes[rk];wm='';}});})();
     KEYS.forEach(function(k){lastRaw[k]=lget(k);});           // values already on this device count as "seen"; rows are diffed by content hash
-    window.addEventListener('load',function(){pull(true);});
+    window.addEventListener('load',function(){pull(true);schedulePoll();});
     if(TEST&&TEST.bootNow)pull(true);
   })();
 </script>
