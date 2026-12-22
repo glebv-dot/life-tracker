@@ -2168,7 +2168,7 @@ function finishCountdown(stepId,t){const endKey=t.endAt||Date.now();t.done++;t.r
 function tickCountdowns(){
   const now=Date.now();let any=false,changed=false;
   Object.keys(timers).forEach(stepId=>{const t=timers[stepId];if(!t||!t.running)return;any=true;if(!t.endAt)t.endAt=now+Math.max(0,t.sec||0)*1000;const remaining=Math.max(0,Math.ceil((t.endAt-now)/1000));if(t.sec!==remaining){t.sec=remaining;changed=true;}if(remaining<=0){finishCountdown(stepId,t);changed=true;}});
-  if(changed)saveAll();if(activeStepId)renderGoalContent();return any;
+  if(changed)LSS('lt2_timers',timers);if(activeStepId)renderGoalContent();return any;   // only the timers: saving everything each second could overwrite what another tab just changed
 }
 function ensureTimerLoop(){clearInterval(timerInt);timerInt=null;const any=tickCountdowns();if(any)timerInt=setInterval(()=>{if(!tickCountdowns()){clearInterval(timerInt);timerInt=null;}},500);}
 function toggleTimer(){
@@ -2797,7 +2797,7 @@ function reviewStats(from,to){
   const inRange=history.filter(h=>h.date>=from&&h.date<=to),sprints=inRange.filter(h=>h.type==='sprint');
   const finished=[...new Map(inRange.filter(h=>h.type==='goal').map(h=>[h.id,h])).values()];
   const log=getHlog(),days=[];for(let d=from;d<=to;d=addDays(d,1))days.push(d);
-  const perHabit=habits.map(h=>{const span=days.filter(d=>!h.created||d>=h.created);return{h,days:days.map(d=>!!(log[d]&&log[d][h.id])),hit:span.filter(d=>log[d]&&log[d][h.id]).length,of:span.length};}).filter(x=>x.of);
+  const perHabit=habits.map(h=>{const span=days.filter(d=>!h.created||d>=h.created||(log[d]&&log[d][h.id]));return{h,days:days.map(d=>!!(log[d]&&log[d][h.id])),hit:span.filter(d=>log[d]&&log[d][h.id]).length,of:span.length};});
   const of=perHabit.reduce((t,x)=>t+x.of,0),hit=perHabit.reduce((t,x)=>t+x.hit,0);
   return{finished,sprints:sprints.length,minutes:Math.round(sprints.reduce((t,h)=>t+(h.duration||0),0)/60),perHabit,habitPct:of?Math.round(hit/of*100):null};
 }
@@ -2923,7 +2923,7 @@ function rvField(mode,field,label,hint){return`<div class="ai-field"><label for=
 
 function rvHabits(day){
   const log=getHlog()[day]||{};
-  return habits.map((h,i)=>({h,i})).filter(x=>!x.h.created||x.h.created<=day).map(({h,i})=>`<button class="dur-btn${log[h.id]?' on':''}" aria-pressed="${!!log[h.id]}" onclick="reviewToggleHabit(${i},'${day}')">${log[h.id]?'✓ ':''}${esc(h.name)}</button>`).join('');
+  return habits.map((h,i)=>`<button class="dur-btn${log[h.id]?' on':''}" aria-pressed="${!!log[h.id]}" onclick="reviewToggleHabit(${i},'${day}')">${log[h.id]?'✓ ':''}${esc(h.name)}</button>`).join('');
 }
 function rvToday(){
   const s=reviewStats(TODAY,TODAY),chips=rvHabits(TODAY);
@@ -2963,7 +2963,7 @@ function renderWeeklyReview(){
   const stat=(v,was,label)=>`<div class="rv-stat"><b>${v===null?'–':v}</b><span>${label}<br>was ${was===null?'–':was}</span></div>`;
   const numbers=`<div class="rv-stats">${stat(s.finished.length,p.finished.length,'finished')}${stat(s.sprints,p.sprints,'sprints')}${stat(s.minutes,p.minutes,'focus min')}${stat(s.habitPct===null?null:s.habitPct+'%',p.habitPct===null?null:p.habitPct+'%','habits')}</div>`;
   const finished=s.finished.length?`<div class="rv-text" style="margin-top:12px">${s.finished.map(h=>'✓ '+rvLink(h.id,h.name)).join('<br>')}</div>`:'';
-  const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span><button class="rv-link" onclick="openReviewHabit('${x.h.id}')" title="Open in Habits">${esc(x.h.name)}</button></span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span><b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b></div>`).join('');
+  const habitRows=s.perHabit.map(x=>`<div class="rv-habit"><span><button class="rv-link" onclick="openReviewHabit('${x.h.id}')" title="Open in Habits">${esc(x.h.name)}</button></span><span class="rv-days" aria-hidden="true">${x.days.map(d=>`<i${d?' class="on"':''}></i>`).join('')}</span>${x.of?`<b style="${x.hit*2<x.of?'color:var(--peach-text)':''}">${x.hit}/${x.of}</b>`:'<b style="font-weight:500;color:var(--text2)">new</b>'}</div>`).join('');
   const open=reviewOpenItems(),late=open.filter(x=>x.n.deadline&&x.n.deadline<=to&&x.n.deadline<TODAY),lateIds=new Set(late.map(x=>x.n.id));
   const idle=open.filter(x=>x.whole&&!lateIds.has(x.n.id)&&!goalTouched(x.n,from,to));
   const slipped=rvDecisionRows('weekly',late,d=>d.from&&d.from<=to),idleRows=rvDecisionRows('weekly',idle,d=>!(d.from&&d.from<=to));
@@ -3517,24 +3517,27 @@ if(!openReviewLink())autoOpenReview();
       try{if((typeof inlineEditing!=='undefined'&&inlineEditing)||(typeof tabDrag!=='undefined'&&tabDrag)||(typeof nodeDragState!=='undefined'&&nodeDragState))return true;}catch(e){}
       return false;
     }
+    function readState(){
+      goals=unpackGoals(LS('lt2_goals')||[]);
+      goalTags=LS('lt2_goal_tags')||[];
+      goalTagGroups=LS('lt2_goal_tag_groups')||[];
+      goalSort=LS('lt2_goal_sort')||'manual';
+      goalTagFilter=LS('lt2_goal_filter')||'all';
+      habits=LS('lt2_habits')||habits;
+      timers=LS('lt2_timers')||{};
+      history=LS('lt2_history')||[];
+      woops=LS('lt2_woops')||[];
+      pins=LS('lt2_pins')||[];
+      reviews=loadReviews();
+      if(typeof resetGoalBaseline==='function')resetGoalBaseline();
+      sprintDur=LS('lt2_dur')||5;
+      wheelActivePin=LS('lt2_wheel_pin')||'yellow';
+      const hlog=LS('lt2_hlog')||{};const td=hlog[TODAY]||{};habits.forEach(h=>{h.done=!!(td[h.id]);});
+    }
     function hydrateApp(){
       if(TEST&&TEST.onHydrate)TEST.onHydrate();
       try{
-        goals=unpackGoals(LS('lt2_goals')||[]);
-        goalTags=LS('lt2_goal_tags')||[];
-        goalTagGroups=LS('lt2_goal_tag_groups')||[];
-        goalSort=LS('lt2_goal_sort')||'manual';
-        goalTagFilter=LS('lt2_goal_filter')||'all';
-        habits=LS('lt2_habits')||habits;
-        timers=LS('lt2_timers')||{};
-        history=LS('lt2_history')||[];
-        woops=LS('lt2_woops')||[];
-        pins=LS('lt2_pins')||[];
-        reviews=loadReviews();
-        if(typeof resetGoalBaseline==='function')resetGoalBaseline();
-        sprintDur=LS('lt2_dur')||5;
-        wheelActivePin=LS('lt2_wheel_pin')||'yellow';
-        const hlog=LS('lt2_hlog')||{};const td=hlog[TODAY]||{};habits.forEach(h=>{h.done=!!(td[h.id]);});
+        readState();
         if(typeof fwRenderList==='function')fwRenderList();
         if(typeof renderXPBar==='function')renderXPBar();
         if(typeof renderGoalTabs==='function')renderGoalTabs();
@@ -3635,6 +3638,7 @@ if(!openReviewLink())autoOpenReview();
       lastRaw[e.key]=e.newValue;otherTab[e.key]=Date.now();
       if(e.key==='lt2_timers'){timers=LS('lt2_timers')||{};return;}   // changes every second while a timer runs; no redraw
       if(e.key==='bp_sit')return;
+      if(!inlineEditing&&!tabDrag&&!nodeDragState)readState();      // take the data at once, so nothing saved here can put the old version back; redraw when it won't interrupt
       if(!tabDirty){tabDirty=true;setTimeout(adoptTab,200);}
     });
 
