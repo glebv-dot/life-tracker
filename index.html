@@ -876,6 +876,47 @@ let stopwatch=LS('lt2_stopwatch')||{running:false,elapsed:0,startedAt:null,stepI
 let history=LS('lt2_history')||[];
 let woops=LS('lt2_woops')||[];
 
+// ── EDIT LOG ──  what was changed by hand in Goals and Habits, for the weekly review.
+// One entry per day, kind and item: {id:'<day>:<kind>:<item id>',date,k,it,name,goal?,habit?,from?,to?}. Several edits on one day become one entry;
+// an edit taken back the same day stays as an entry marked off, because synced entries are never deleted.
+const EDIT_ID=/^\d{4}-\d\d-\d\d:(add|del|name|due|start|aim):./;
+function loadEdits(){const all=LS('lt2_edits')||{},out={};Object.keys(all).forEach(k=>{if(EDIT_ID.test(k)&&all[k]&&all[k].id===k)out[k]=all[k];});return out;}
+function editSnapshot(){
+  const m=new Map(),put=(n,g,up)=>{if(!m.has(n.id))m.set(n.id,{name:n.name||'',due:n.deadline||'',start:n.startDate||'',goal:g,up});};
+  goals.forEach(g=>put(g,'',''));
+  goals.forEach(g=>{const walk=n=>(n.children||[]).forEach(c=>{put(c,g.name,n.id);walk(c);});walk(g);});
+  habits.forEach(h=>m.set('habit '+h.id,{name:h.name||'',aim:String(h.streakGoal||''),habit:h.id}));
+  return m;
+}
+let edits=loadEdits(),editBase=editSnapshot(),editsPaused=false;
+function resetEditBase(){edits=loadEdits();editBase=editSnapshot();}
+// Every edit ends in saveAll(), so comparing with the previous save finds them all
+function logEdits(){
+  const was=editBase,now=editSnapshot(),day=fmtDate(),found=[];editBase=now;
+  if(editsPaused)return;
+  const note=(k,key,x,from,to)=>found.push({k,key,x,from,to});
+  now.forEach((x,key)=>{
+    const o=was.get(key);
+    if(!o){if(!x.up||was.has(x.up))note('add',key,x);return;}              // a new goal counts once, not once per step
+    ['name','due','start','aim'].forEach(f=>{if((o[f]||'')!==(x[f]||''))note(f,key,x,o[f]||'',x[f]||'');});
+  });
+  was.forEach((x,key)=>{if(!now.has(key)&&(!x.up||now.has(x.up)))note('del',key,x);});
+  if(!found.length)return;
+  edits=loadEdits();
+  const at=(k,key)=>edits[day+':'+k+':'+key],live=e=>e&&!e.off;
+  found.forEach(({k,key,x,from,to})=>{
+    if(k==='del'&&live(at('add',key))){at('add',key).off=true;return;}      // added and deleted on the same day
+    if(k==='add'&&live(at('del',key))){at('del',key).off=true;return;}
+    if(k!=='add'&&k!=='del'&&live(at('add',key))){at('add',key).name=x.name;return;}   // still filling in something new
+    const id=day+':'+k+':'+key,old=at(k,key),e={id,date:day,k,it:x.habit||key,name:x.name};
+    if(x.goal)e.goal=x.goal;
+    if(x.habit)e.habit=true;
+    if(from!==undefined){e.from=live(old)?old.from:from;e.to=to;if(e.from===to)e.off=true;}
+    edits[id]=e;
+  });
+  LSS('lt2_edits',edits);
+}
+
 // ── PIN WALLET ──  balances are the sum of a ledger: {id,date,ts,pin,delta,why,label,key?}
 let pins=LS('lt2_pins')||[];
 let habitGoalMap={};   // last seen streak goal per habit, to spot changes
@@ -997,7 +1038,7 @@ let nodeDateState={};  // nodeId -> bool open
 let goalDateState={};  // goalId -> bool open
 let nodeDragState=null;
 
-function saveAll(){syncLinkedGoalDone();LSS('lt2_goals',packGoals(goals));LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();refreshOpenReview();}
+function saveAll(){syncLinkedGoalDone();LSS('lt2_goals',packGoals(goals));LSS('lt2_goal_tags',goalTags);LSS('lt2_goal_tag_groups',goalTagGroups);LSS('lt2_goal_sort',goalSort);LSS('lt2_goal_filter',goalTagFilter);LSS('lt2_timers',timers);LSS('lt2_stopwatch',stopwatch);LSS('lt2_habits',habits);LSS('lt2_history',history);LSS('lt2_woops',woops);LSS('lt2_dur',sprintDur);checkGoalChanges();logEdits();refreshOpenReview();}
 
 function toggleNodeDates(id){nodeDateState[id]=!nodeDateState[id];renderGoalContent();}
 function toggleGoalDates(id){
@@ -2853,7 +2894,8 @@ function decisionStands(id,d){
   return true;
 }
 function liveDecisions(key){const dec=(reviews[key]||{}).dec||{},out={};Object.keys(dec).forEach(id=>{if(decisionStands(id,dec[id]))out[id]=dec[id];});return out;}
-function timesMoved(id,exceptKey){return Object.keys(reviews).filter(k=>k!==exceptKey&&((reviews[k].dec||{})[id]||{}).a==='move').length;}
+// Moves decided in a review plus later deadlines set by hand in Goals
+function timesMoved(id,exceptKey){return Object.keys(reviews).filter(k=>k!==exceptKey&&((reviews[k].dec||{})[id]||{}).a==='move').length+Object.values(edits).filter(e=>e.k==='due'&&e.it===id&&!e.off&&e.from&&e.to>e.from).length;}
 
 // ── review decisions ──
 function reviewDetach(n){
@@ -2873,7 +2915,10 @@ function reviewReattach(id,d){
   d.at.forEach(x=>{const par=findNode(x.p,goals);if(!par||nodeContains(n,par.id))return;if(!par.children.includes(n))par.children.splice(Math.min(x.i,par.children.length),0,n);placed=true;});
   return placed;
 }
-function reviewDecide(mode,id,action,to){
+// Decisions are kept in the review itself, so the edit log leaves them out
+function withoutEditLog(fn){editsPaused=true;try{return fn();}finally{editsPaused=false;}}
+function reviewDecide(mode,id,action,to){withoutEditLog(()=>applyDecision(mode,id,action,to));}
+function applyDecision(mode,id,action,to){
   const n=findNode(id,goals);if(!n||liveDecisions(reviewKey(mode))[id])return;
   const home=isWholeGoal(n)?n:(goalsWith(id)[0]||n),d={a:action,name:n.name,goal:home===n?'':home.name,from:n.deadline||''};
   if(action==='move'||action==='today'){
@@ -2887,7 +2932,8 @@ function reviewDecide(mode,id,action,to){
   if(action==='drop')Object.assign(d,reviewDetach(n));
   reviewEdit(mode).dec[id]=d;saveAll();saveReviews();renderReview();
 }
-function reviewUndo(key,id){
+function reviewUndo(key,id){withoutEditLog(()=>undoDecision(key,id));}
+function undoDecision(key,id){
   const r=reviews[key],d=r&&r.dec&&r.dec[id];if(!d)return;
   const n=findNode(id,goals);
   if(d.a==='drop'&&!reviewReattach(id,d)){showNotify('ITS GOAL NO LONGER EXISTS');return;}
@@ -2993,6 +3039,27 @@ function renderDailyReview(){
     +rvCard('One thing to do differently',weekNote+rvField('daily','note','Today I will','e.g. start the first sprint before opening messages'))
     +`<button class="btn btn-purple" style="width:100%;margin-bottom:12px" onclick="finishReview('daily')">Start the day</button>`;
 }
+function rvEdits(from,to){
+  const list=Object.values(edits).filter(e=>!e.off&&e.date>=from&&e.date<=to).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  const of=k=>list.filter(e=>e.k===k),gone=new Set(of('del').map(e=>e.it));
+  const link=e=>{if(!e.habit)return rvLink(e.it,e.name);const h=habits.find(x=>x.id===e.it);return h?`<button class="rv-link" onclick="openReviewHabit('${h.id}')" title="Open in Habits">${esc(h.name)}</button>`:esc(e.name);};
+  // several changes in one week read as one: from the first value to the last
+  const merged=k=>[...of(k).reduce((m,e)=>{const o=m.get(e.it);return m.set(e.it,{...e,from:o?o.from:e.from});},new Map()).values()].filter(e=>e.from!==e.to&&!gone.has(e.it));
+  const item=(name,sub,warn)=>`<div class="rv-item"><div class="rv-name">${name}</div><div class="rv-sub">${sub}</div>${warn?`<div class="rv-sub" style="color:var(--peach-text)">${warn}</div>`:''}</div>`;
+  const day=d=>fmtDay(d),date=(what,e)=>{
+    if(!e.from)return what+' set to '+day(e.to);
+    if(!e.to)return what+' removed, was '+day(e.from);
+    const n=gcalDaysBetween(e.from,e.to);return`${what} ${day(e.from)} → ${day(e.to)}, ${plural(Math.abs(n),'day')} ${n>0?'later':'earlier'}`;
+  };
+  const dates=new Map();[['due','Deadline'],['start','Start']].forEach(([k,what])=>merged(k).forEach(e=>{const x=dates.get(e.it)||{e,lines:[]};x.lines.push(date(what,e));dates.set(e.it,x);}));
+  const rows=[...dates.values()].map(({e,lines})=>{const n=timesMoved(e.it,'');return{n,html:item(link(e),lines.join('<br>')+(e.goal?' · '+esc(e.goal):''),n>1?'Moved '+plural(n,'time')+' so far. Does it need rethinking?':'')};}).sort((a,b)=>b.n-a.n).map(x=>x.html);
+  merged('aim').forEach(e=>rows.push(item(link(e),'Streak goal '+(e.from?plural(+e.from,'day'):'none')+' → '+(e.to?plural(+e.to,'day'):'none'))));
+  merged('name').forEach(e=>rows.push(item(link(e),'Renamed, was “'+esc(e.from)+'”')));
+  const names=(label,arr)=>{if(arr.length)rows.push(item(label,arr.slice(0,8).map(e=>link(e)+(e.habit?' (habit)':e.goal?'':' (goal)')).join(', ')+(arr.length>8?' and '+(arr.length-8)+' more':'')));};
+  const added=new Set(of('add').map(e=>e.it));   // steps of a goal that is itself new this week are not listed one by one
+  names('Added',of('add').filter(e=>!gone.has(e.it)&&!goalsWith(e.it).some(g=>added.has(g.id))));names('Deleted',of('del'));
+  return rows;
+}
 function renderWeeklyReview(){
   const from=reviewKey('weekly').slice(2),to=addDays(from,6),s=reviewStats(from,to),p=reviewStats(addDays(from,-7),addDays(from,-1));
   const stat=(v,was,label)=>`<div class="rv-stat"><b>${v===null?'–':v}</b><span>${label}<br>was ${was===null?'–':was}</span></div>`;
@@ -3004,6 +3071,7 @@ function renderWeeklyReview(){
   const slipped=rvDecisionRows('weekly',late,d=>d.from&&d.from<=to),idleRows=rvDecisionRows('weekly',idle,d=>!(d.from&&d.from<=to));
   const handled=[...new Map(Object.keys(reviews).filter(k=>k[0]==='d'&&k.slice(2)>=from).sort().flatMap(k=>Object.entries(reviews[k].dec||{})).filter(([,d])=>d.a==='move'&&d.from<=to&&d.to>to)).values()];
   const handledRow=handled.length?`<div class="rv-sub"${slipped.length?' style="margin-top:12px"':''}>Already moved in daily reviews: ${handled.map(d=>esc(d.name)+' (to '+fmtShort(d.to)+')').join(', ')}</div>`:'';
+  const changedRows=rvEdits(from,to);
   const daily=[];for(let d=from;d<=to;d=addDays(d,1)){const r=reviews['d:'+d];if(r&&r.done)daily.push([d,r]);}
   const notes=daily.filter(([,r])=>(r.note||'').trim()).map(([d,r])=>`<div class="rv-item"><div class="rv-text">${esc(r.note)}</div><div class="rv-sub">${fmtDay(d)}${r.outcome?' · '+REVIEW_OUTCOMES[r.outcome]:''}</div></div>`).join('');
   const lastKey=lastReviewKey('weekly'),sunday=addDays(to,7);
@@ -3011,6 +3079,7 @@ function renderWeeklyReview(){
   return rvCard(fmtShort(from)+' to '+fmtShort(to),numbers+finished+(lastKey?rvPromise(lastKey,'Your change for that week:'):''))
     +(habitRows?rvCard('Habits',habitRows):'')
     +(slipped.length||handledRow?rvCard('Slipped',rvCapped('slipped',slipped,REVIEW_LIST_CAP)+handledRow):'')
+    +(changedRows.length?rvCard('What you changed',rvCapped('changed',changedRows,REVIEW_LIST_CAP)):'')
     +(idleRows.length?rvCard('Goals with no logged activity',rvCapped('idle',idleRows,REVIEW_LIST_CAP)):'')
     +rvCard('Daily reviews: '+daily.length+' of 7',notes||'<div class="rv-sub">Notes from your daily reviews will be collected here.</div>')
     +(coming.length?rvCard('Due by '+fmtDay(sunday),rvCapped('coming',coming,REVIEW_LIST_CAP)):'')
@@ -3041,7 +3110,7 @@ function renderPastReviews(mode){
 }
 // Keeps an open Review current when goals, habits or history change while it is on screen, without touching a field being typed in
 let reviewDrawn='',reviewRefreshT=null;
-const reviewSource=()=>['lt2_goals','lt2_habits','lt2_hlog','lt2_history'].map(k=>localStorage.getItem(k)).join('|');
+const reviewSource=()=>['lt2_goals','lt2_habits','lt2_hlog','lt2_history','lt2_edits'].map(k=>localStorage.getItem(k)).join('|');
 function refreshOpenReview(){
   if(reviewRefreshT||!document.getElementById('tab-review').classList.contains('active'))return;
   reviewRefreshT=setTimeout(()=>{
@@ -3665,10 +3734,10 @@ if(!openReviewLink())autoOpenReview();
     if(!TEST&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))return;
     var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',TN='life_tracker_data',U='default';
     if(TEST&&TEST.S)S=TEST.S;
-    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews','lt2_focus'];
+    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews','lt2_focus','lt2_edits'];
     var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
-    var DEBOUNCE={lt2_goals:1500,lt2_history:1500,lt2_hlog:800,lt2_habits:800,lt2_reviews:1000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
+    var DEBOUNCE={lt2_goals:1500,lt2_history:1500,lt2_hlog:800,lt2_habits:800,lt2_reviews:1000,lt2_edits:1500,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
     var DEFAULT_DEBOUNCE=2500,TOMB='x',HKEY='lt_sync_hashes',WKEY='lt_sync_wm',VKEY='lt_sync_ver',PULL_GAP=2000,POLL=5000,POLL_IDLE=15000,IDLE_AFTER=600000;
     var pending={},lastRaw={},hashes={},wm='',declinedSecret=false,accessChecked=false,CHECK_KEY='sync_check',resyncT=null,lastPull=0,pulling=false,hashSaveT=null;
     var queued={},seen={},otherTab={},sending=0,sent=0,lastTouch=Date.now(),failures=0;
@@ -3723,6 +3792,9 @@ if(!openReviewLink())autoOpenReview();
       if(k==='lt2_focus'&&v&&typeof v==='object'&&!Array.isArray(v)){     // one row per focus block, never tombstoned either
         Object.keys(v).forEach(function(b){if(v[b]&&v[b].id===b)o['lt2_focus#'+b]=v[b];});return o;
       }
+      if(k==='lt2_edits'&&v&&typeof v==='object'&&!Array.isArray(v)){     // one row per logged edit, never tombstoned either
+        Object.keys(v).forEach(function(e){if(EDIT_ID.test(e)&&v[e]&&v[e].id===e)o['lt2_edits#'+e]=v[e];});return o;
+      }
       o[k]=v;return o;
     }
     function mergeKey(lk,items){
@@ -3739,7 +3811,7 @@ if(!openReviewLink())autoOpenReview();
         if(order){var pos={};order.forEach(function(id,n){pos[id]=n;});var rank=function(g){return pos[g.id]!==undefined?pos[g.id]:1e9;};arr=arr.map(function(g,n){return{g:g,n:n};}).sort(function(a,b){return rank(a.g)-rank(b.g)||a.n-b.n;}).map(function(x){return x.g;});}
         return arr;
       }
-      if(lk==='lt2_reviews'||lk==='lt2_focus'){
+      if(lk==='lt2_reviews'||lk==='lt2_focus'||lk==='lt2_edits'){
         var rv=cur&&typeof cur==='object'&&!Array.isArray(cur)?cur:{};
         items.forEach(function(it){if(!it.tomb)rv[it.rk.slice(lk.length+1)]=it.val;});
         return rv;
@@ -3848,7 +3920,7 @@ if(!openReviewLink())autoOpenReview();
       history=LS('lt2_history')||[];
       woops=LS('lt2_woops')||[];
       pins=LS('lt2_pins')||[];
-      reviews=loadReviews();focusLog=loadFocus();
+      reviews=loadReviews();focusLog=loadFocus();resetEditBase();
       if(typeof resetGoalBaseline==='function')resetGoalBaseline();
       sprintDur=LS('lt2_dur')||5;
       wheelActivePin=LS('lt2_wheel_pin')||'yellow';
@@ -3969,8 +4041,8 @@ if(!openReviewLink())autoOpenReview();
 
     // ── boot ──
     try{hashes=JSON.parse(lget(HKEY)||'{}')||{};wm=lget(WKEY)||'';}catch(e){hashes={};wm='';}
-    // A page from before reviews or focus blocks existed stores their rows wrongly but still marks them as synced: fetch any that are missing here again
-    ['lt2_reviews','lt2_focus'].forEach(function(k){var have=toRows(k,lget(k)||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)===k&&!(rk in have)){delete hashes[rk];wm='';}});});
+    // A page from before reviews, focus blocks or the edit log existed stores their rows wrongly but still marks them as synced: fetch any that are missing here again
+    ['lt2_reviews','lt2_focus','lt2_edits'].forEach(function(k){var have=toRows(k,lget(k)||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)===k&&!(rk in have)){delete hashes[rk];wm='';}});});
     KEYS.forEach(function(k){lastRaw[k]=lget(k);});           // values already on this device count as "seen"; rows are diffed by content hash
     window.addEventListener('load',function(){pull(true);schedulePoll();});
     if(TEST&&TEST.bootNow)pull(true);
