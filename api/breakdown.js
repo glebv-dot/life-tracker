@@ -1,3 +1,5 @@
+import { allowed } from "./_lock.js";
+
 const MAX_INPUT = 3000;
 
 function clean(value, max = 800) {
@@ -37,6 +39,7 @@ The user will review and edit the tree before saving it.`;
   const prompt = `GOAL: ${context.title}\nDEFINITION OF DONE: ${context.done}\nCURRENT SITUATION / RESOURCES: ${context.situation || "Not specified"}\nCONSTRAINTS / PREFERENCES: ${context.constraints || "Not specified"}\nDEADLINE: ${context.deadline || "No fixed deadline"}\nAVAILABLE TIME: ${context.hours} hours per week`;
 
   try {
+    if (!(await allowed(req))) return res.status(401).json({ error: "Enter your sync password to use the AI breakdown" });
     const apiRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
