@@ -1498,12 +1498,18 @@ function renderGoalBreakdownForm(error){
     ${error?`<div style="color:#b04432;background:var(--peach-dim);border:1px solid var(--peach-mid);padding:10px 12px;border-radius:var(--radius-sm);font-size:12px;margin-bottom:12px">${esc(error)}</div>`:''}
     <button class="btn btn-purple" style="width:100%;padding:13px" onclick="generateGoalBreakdown()">Generate breakdown</button>`;
 }
+function aiHeaders(){   // the AI features share the lock of the sync
+  const headers={'Content-Type':'application/json'};
+  let secret='';try{secret=localStorage.getItem('lt_sync_secret')||'';}catch(e){}
+  if(secret)headers['x-app-secret']=secret;
+  return headers;
+}
 async function generateGoalBreakdown(){
   aiGoalContext={title:aiVal('aig-title'),done:aiVal('aig-done'),situation:aiVal('aig-situation'),constraints:aiVal('aig-constraints'),deadline:aiVal('aig-deadline'),hours:aiVal('aig-hours')||'5'};
   if(!aiGoalContext.title||!aiGoalContext.done){renderGoalBreakdownForm('Goal and definition of done are required.');return;}
   document.getElementById('ai-goal-body').innerHTML=`<div class="ai-spinner"></div><div style="text-align:center;font-size:13px;color:var(--text2)">Building milestones and executable next actions…</div>`;
   try{
-    const res=await fetch('/api/breakdown',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(aiGoalContext)});
+    const res=await fetch('/api/breakdown',{method:'POST',headers:aiHeaders(),body:JSON.stringify(aiGoalContext)});
     const data=await res.json();if(!res.ok)throw new Error(data.error||'Breakdown failed');
     aiGoalDraft={title:data.title||aiGoalContext.title,overview:data.overview||aiGoalContext.done,children:normalizeAiNodes(data.children||[]),deadline:aiGoalContext.deadline};
     if(!aiGoalDraft.children.length)throw new Error('The planner returned no usable steps.');
@@ -3073,10 +3079,7 @@ function fbSave(){LSS('lt2_focus',focusLog);fbRender();}
 function fbSaveDraft(){LSS('lt2_focus_draft',fbDraft);}
 
 async function fbAsk(body){
-  const headers={'Content-Type':'application/json'};
-  let secret='';try{secret=localStorage.getItem('lt_sync_secret')||'';}catch(e){}
-  if(secret)headers['x-app-secret']=secret;
-  const res=await fetch('/api/coach',{method:'POST',headers,body:JSON.stringify(body)});
+  const res=await fetch('/api/coach',{method:'POST',headers:aiHeaders(),body:JSON.stringify(body)});
   const data=await res.json();if(!res.ok)throw new Error(data.error||'The coach could not answer');
   return data;
 }
