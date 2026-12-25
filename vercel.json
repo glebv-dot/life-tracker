@@ -1,5 +1,6 @@
 {
   "functions": {
-    "api/breakdown.js": { "memory": 512, "maxDuration": 30 }
+    "api/breakdown.js": { "memory": 512, "maxDuration": 30 },
+    "api/coach.js": { "memory": 512, "maxDuration": 30 }
   }
 }

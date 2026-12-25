@@ -426,6 +426,32 @@ textarea.inp{resize:none;line-height:1.6}
 @media(max-width:480px){.nav{padding-left:4px;padding-right:4px}.nav-btn{flex:1 1 auto;font-size:8.5px;letter-spacing:-.01em}}
 .nav-dot{position:absolute;top:0;left:calc(50% + 8px);width:9px;height:9px;border-radius:50%;background:var(--peach-text);border:1.5px solid var(--bg1)}
 .nav-dot[hidden]{display:none}
+.fb-goal{font-size:17px;font-weight:700;line-height:1.35;margin-bottom:12px;overflow-wrap:break-word}
+.fb-q{display:block;font-size:16px;font-weight:600;line-height:1.35;margin-bottom:6px}
+.fb-now{font-size:17px;font-weight:600;line-height:1.4;margin-top:2px;overflow-wrap:break-word}
+.fb-wide{width:100%;margin-top:14px}
+.fb-row{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:14px}
+.fb-row>span{flex:1;min-width:0;overflow-wrap:break-word}
+.fb-row>b{flex:none;width:14px;color:var(--text2)}
+.fb-row select.inp{width:auto;padding:7px 10px}
+.fb-task{padding:8px 0;border-bottom:1px solid var(--border)}
+.fb-picks{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.fb-pick{all:unset;box-sizing:border-box;cursor:pointer;font-size:14px;line-height:1.4;padding:11px 14px;min-height:44px;border-radius:var(--radius-sm);border:1.5px solid var(--border2);overflow-wrap:anywhere}
+.fb-pick:hover,.fb-pick:focus-visible{border-color:var(--accent);color:var(--accent-d)}
+.fb-note{font-size:13px;line-height:1.5;color:var(--peach-text);background:var(--peach-dim);border-radius:var(--radius-sm);padding:9px 12px;margin-bottom:10px}
+.fb-form{background:var(--bg2);border-radius:var(--radius-sm);padding:12px;margin-top:12px}
+.fb-form .inp{background:var(--bg1)}
+.fb-form .ai-field{margin:8px 0}
+.fb-time{display:flex;align-items:center;gap:14px;margin-bottom:10px}
+.fb-clock{font-family:var(--mono);font-size:38px;font-weight:500;line-height:1.1}
+.fb-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.fb-card{font-size:13px;line-height:1.4;background:var(--bg2);border-radius:10px;padding:8px 10px;margin-top:6px;overflow-wrap:break-word}
+.fb-card.doing{background:var(--accent-dim);box-shadow:inset 0 0 0 1.5px var(--accent-mid)}
+.fb-card.done{color:var(--text2)}
+.fb-card .btn{padding-left:0;padding-right:0;white-space:normal;text-align:left}
+.fb-more{margin-top:12px}
+.fb-more summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--text2);padding:6px 0}
+@media(max-width:520px){.fb-board{grid-template-columns:1fr}#focus-block .inp{font-size:16px}}
 .rv-modes{display:flex;gap:8px}
 .rv-text{font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:break-word}
 .rv-sub{font-size:12px;line-height:1.5;color:var(--text2);overflow-wrap:break-word}
@@ -536,6 +562,7 @@ textarea.inp{resize:none;line-height:1.6}
     <button class="btn btn-purple" onclick="addGoalTop()">+ Add</button>
   </div>
   <div class="ai-goal-row"><button class="btn btn-green" style="width:100%" onclick="openGoalBreakdown()">✦ Break down a goal with AI</button></div>
+  <div class="sec" id="focus-block"></div>
   <div class="sec" id="goal-content"></div>
 </div>
 
@@ -1069,7 +1096,7 @@ function calcFocusStreak(){
 
 function switchTab(t){
   ['review','fw','goals','calendar','habits','history','wheel','boredom'].forEach(x=>{document.getElementById('tab-'+x).classList.toggle('active',x===t);document.getElementById('nav-'+x).classList.toggle('active',x===t);});
-  if(t==='goals'){renderXPBar();renderGoalTabs();renderGoalContent();}
+  if(t==='goals'){renderXPBar();renderGoalTabs();fbRender();renderGoalContent();}
   if(t==='review'){renderReview();if(reviewScroll){window.scrollTo(0,reviewScroll);reviewScroll=0;}}
   if(t==='calendar')renderGoalCal();
   if(t==='habits'){renderHabits();renderHeatmap();renderCompound();}
@@ -2159,7 +2186,7 @@ function toggleSW(){
     stopwatch={running:false,elapsed:0,startedAt:null,stepId:null};swRunning=false;swSec=0;
     if(duration>0){if(!timers[stepId])timers[stepId]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};timers[stepId].done++;const node=findNode(stepId,goals);history.push({type:'sprint',name:node?node.name:'',date:fmtDate(),stepId,duration});saveAll();awardXP(10,'SPRINT');if(duration>=PIN_MIN_STOPWATCH)earnPin('yellow','sprint',node?node.name:'Sprint');const chain=getChainDataForDate(fmtDate());if(chain.badge)showNotify(chain.badge.label+' +'+chain.badge.xpBonus+'XP BONUS',2500);showNotify('Sprint done ✓');}
   }else{
-    if(!activeStepId)return;stopwatch={running:true,elapsed:0,startedAt:Date.now(),stepId:activeStepId};swRunning=true;swSec=0;saveAll();ensureStopwatchLoop();
+    if(!activeStepId)return;if(fbSprintRunning()){showNotify('A FOCUS SPRINT IS RUNNING');return;}stopwatch={running:true,elapsed:0,startedAt:Date.now(),stepId:activeStepId};swRunning=true;swSec=0;saveAll();ensureStopwatchLoop();
   }
   renderGoalContent();
 }
@@ -2174,7 +2201,7 @@ function ensureTimerLoop(){clearInterval(timerInt);timerInt=null;const any=tickC
 function toggleTimer(){
   const stepId=activeStepId,t=timers[stepId];if(!t)return;
   if(t.running){t.sec=Math.max(0,Math.ceil((t.endAt-Date.now())/1000));t.running=false;delete t.endAt;}
-  else{t.running=true;t.endAt=Date.now()+Math.max(0,t.sec||t.total)*1000;}
+  else{if(fbSprintRunning()){showNotify('A FOCUS SPRINT IS RUNNING');return;}t.running=true;t.endAt=Date.now()+Math.max(0,t.sec||t.total)*1000;}
   saveAll();renderGoalContent();
   ensureTimerLoop();
 }
@@ -2768,7 +2795,7 @@ function autoOpenReview(){
   if(document.hidden||new Date().getHours()<REVIEW_FROM_HOUR||LS('lt2_review_opened')===TODAY||!reviewDue('daily'))return;
   const a=document.activeElement;
   if(inlineEditing||tabDrag||nodeDragState||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||document.querySelector('.ai-modal.open,.gantt-modal.open'))return;
-  if(stopwatch.running||Object.values(timers).some(t=>t&&t.running)||(LS('bp_sit')||{}).running)return;
+  if(stopwatch.running||Object.values(timers).some(t=>t&&t.running)||(LS('bp_sit')||{}).running||fbSprintRunning()||fbBusy)return;
   LSS('lt2_review_opened',TODAY);
   reviewMode=reviewDue('weekly')&&TODAY===weekStartOf(TODAY)?'weekly':'daily';
   switchTab('review');window.scrollTo(0,0);
@@ -3024,6 +3051,275 @@ function renderReview(){
   const done=!reviewDue(reviewMode)&&reviewReopened!==reviewKey(reviewMode);
   el.innerHTML=(done?renderReviewDone(reviewMode):reviewMode==='daily'?renderDailyReview():renderWeeklyReview())+renderPastReviews(reviewMode);
 }
+
+// ── FOCUS BLOCK ──  lt2_focus: {'<id>': {id,date,ts,goal,gid,nid,minutes,len,plan,tasks,park,started,sp,ask,rest,stage,ref,end,skip,pattern}}
+// One goal per block, split into small sub-tasks worked through in sprints. A block without `end` is the one in progress.
+const FB_TIMES=[10,30,60,90,120],FB_SPRINT=25,FB_BREAK=5,FB_MAX_TASKS=5,FB_PATTERN_EVERY=3;
+const FB_QUESTIONS=[['next','What is the next action?','e.g. send the draft to two people'],['expected','What did you expect?','e.g. to finish all three parts'],['happened','What actually happened?','e.g. part two took the whole hour'],['switched','What made you want to switch?','e.g. a message, a new idea, the task felt vague']];
+function loadFocus(){const all=LS('lt2_focus')||{},out={};Object.keys(all).forEach(k=>{if(all[k]&&all[k].id===k)out[k]=all[k];});return out;}
+let focusLog=loadFocus();
+let fbDraft=LS('lt2_focus_draft');   // the questions before a block starts; stays on this device
+let fbForm=null,fbBusy='',fbNote='',fbShown='';
+const fbBlocks=()=>Object.values(focusLog).sort((a,b)=>a.ts-b.ts);
+const fbActive=()=>fbBlocks().filter(b=>!b.end).pop()||null;
+const fbEnded=()=>fbBlocks().filter(b=>b.end&&!b.skip);
+const fbDoing=b=>b.tasks.find(t=>t.s==='doing')||null;
+const fbAction=t=>t.small||t.next||t.first||t.name;
+function fbSprintRunning(){const b=fbActive();return!!(b&&b.sp);}
+const fbSprints=min=>min<FB_SPRINT?{n:1,len:min}:{n:Math.floor((min+FB_BREAK)/(FB_SPRINT+FB_BREAK)),len:FB_SPRINT};
+function fbSave(){LSS('lt2_focus',focusLog);fbRender();}
+function fbSaveDraft(){LSS('lt2_focus_draft',fbDraft);}
+
+async function fbAsk(body){
+  const headers={'Content-Type':'application/json'};
+  let secret='';try{secret=localStorage.getItem('lt_sync_secret')||'';}catch(e){}
+  if(secret)headers['x-app-secret']=secret;
+  const res=await fetch('/api/coach',{method:'POST',headers,body:JSON.stringify(body)});
+  const data=await res.json();if(!res.ok)throw new Error(data.error||'The coach could not answer');
+  return data;
+}
+
+// ── before the block: two questions, then a plan to confirm ──
+function fbStart(){const g=goals[activeGoalIdx];fbDraft={step:'goal',goal:'',gid:g?g.id:'',nid:'',minutes:60,tasks:[],park:[]};fbNote='';fbSaveDraft();fbRender();const i=document.getElementById('fb-goal');if(i)i.focus();}
+function fbContinue(id){
+  const b=focusLog[id];if(!b)return;
+  const left=b.tasks.filter(t=>t.s!=='done').map(t=>({id:uid(),name:t.name,first:fbAction(t),min:t.min})),next=((b.ref||{}).next||'').trim();
+  fbDraft={step:'time',goal:left.length?b.goal:next||b.goal,gid:b.gid,nid:b.nid,minutes:60,tasks:left,park:[]};fbNote='';fbSaveDraft();fbRender();
+}
+function fbCancel(){fbDraft=null;fbNote='';fbSaveDraft();fbRender();}
+function fbSet(field,v){fbDraft[field]=v;fbSaveDraft();}
+function fbSuggestions(g){
+  if(!g)return[];
+  const inFocus=getFocusNodes(g.children),next=g.children.filter(n=>!n.done).map(n=>n.children.length?nextStep(n)||n:n);
+  return[...new Map(inFocus.concat(next).map(n=>[n.id,n])).values()].slice(0,5);
+}
+function fbPick(id){const n=findNode(id,goals);if(!n)return;fbDraft.goal=n.name;fbDraft.nid=id;fbGoalNext();}
+function fbGoalNext(){
+  if(!fbDraft.goal.trim()){showNotify('NAME ONE GOAL FIRST');return;}
+  const n=fbDraft.nid&&findNode(fbDraft.nid,goals);if(n&&n.name!==fbDraft.goal)fbDraft.nid='';
+  fbDraft.step='time';fbSaveDraft();fbRender();
+}
+function fbBack(step){fbDraft.step=step;fbNote='';fbSaveDraft();fbRender();}
+function fbPlanSelf(){if(!fbDraft.tasks.length)fbDraft.tasks=[{id:uid(),name:'',first:'',min:FB_SPRINT}];fbDraft.tasks.forEach(t=>{t.min=Math.min(t.min,fbSprints(fbDraft.minutes).len);});fbBack('plan');}
+async function fbPlan(){
+  const d=fbDraft,g=goals.find(x=>x.id===d.gid),n=d.nid&&findNode(d.nid,goals),s=fbSprints(d.minutes);
+  fbBusy='plan';fbNote='';fbRender();
+  try{
+    const a=await fbAsk({kind:'plan',goal:d.goal,parent:g&&g!==n?g.name:'',steps:n?n.children.filter(c=>!c.done).map(c=>c.name):[],sprints:s.n,length:s.len});
+    if(fbDraft!==d)return;
+    d.result=a.result||d.goal;d.tasks=a.tasks.map(t=>({id:uid(),name:t.name,first:t.first,min:Math.min(t.minutes,s.len)}));d.park=a.later.map(text=>({id:uid(),text}));
+  }catch(e){
+    if(fbDraft!==d)return;
+    fbNote=e.message+'. You can write the steps yourself.';
+    if(!d.tasks.length)d.tasks=[{id:uid(),name:'',first:'',min:s.len}];
+  }finally{fbBusy='';}
+  d.step='plan';fbSaveDraft();fbRender();
+}
+function fbTaskSet(id,field,v){const t=fbDraft.tasks.find(x=>x.id===id);if(!t)return;t[field]=field==='min'?Number(v):v;fbSaveDraft();if(field==='min')fbRender();}
+function fbTaskAdd(){if(fbDraft.tasks.length>=FB_MAX_TASKS)return;fbDraft.tasks.push({id:uid(),name:'',first:'',min:Math.min(15,fbDraft.minutes)});fbSaveDraft();fbRender();const all=document.querySelectorAll('#focus-block .fb-task .inp');if(all.length)all[all.length-3].focus();}
+function fbTaskLater(id){const t=fbDraft.tasks.find(x=>x.id===id);if(!t)return;fbDraft.tasks=fbDraft.tasks.filter(x=>x!==t);if(t.name.trim())fbDraft.park.push({id:uid(),text:t.name.trim()});fbSaveDraft();fbRender();}
+function fbFit(d){
+  const s=fbSprints(d.minutes),room=s.n*s.len;let work=0,over=[];
+  d.tasks.forEach(t=>{work+=t.min;if(work>room)over.push(t.id);});
+  return{...s,room,work,over};
+}
+function fbCut(){const over=fbFit(fbDraft).over;over.forEach(fbTaskLater);}
+function fbConfirm(){
+  const d=fbDraft,tasks=d.tasks.filter(t=>t.name.trim());if(!tasks.length){showNotify('ADD ONE SMALL STEP');return;}
+  const s=fbSprints(d.minutes),id=uid();
+  focusLog[id]={id,date:TODAY,ts:Date.now(),goal:(d.result||d.goal).trim(),gid:d.gid,nid:d.nid,minutes:d.minutes,len:s.len,plan:s.n,started:0,stage:'work',ref:{},
+    tasks:tasks.map((t,i)=>({id:t.id,name:t.name.trim(),first:t.first.trim(),min:t.min,s:i?'todo':'doing'})),park:d.park};
+  fbDraft=null;fbForm=null;fbNote='';fbSaveDraft();fbSave();
+}
+
+// ── during the block ──
+function fbStartSprint(min){
+  const b=fbActive();if(!b||b.sp)return;
+  if(stopwatch.running||Object.values(timers).some(t=>t&&t.running)){showNotify('STOP THE OTHER TIMER FIRST');return;}
+  const now=Date.now(),total=(min||b.len)*60;
+  b.sp={id:uid(),kind:'work',start:now,end:now+total*1000,total};b.started++;b.ask=false;b.rest=false;fbSave();
+}
+function fbStartBreak(){const b=fbActive();if(!b||b.sp)return;const now=Date.now();b.sp={id:uid(),kind:'break',start:now,end:now+FB_BREAK*60000,total:FB_BREAK*60};b.rest=false;fbSave();}
+function fbEndSprint(){
+  const b=fbActive();if(!b||!b.sp)return;
+  const stored=loadFocus()[b.id];   // another tab may have closed this sprint already
+  if(!stored||!stored.sp||stored.sp.id!==b.sp.id){focusLog=loadFocus();fbRender();return;}
+  const sp=b.sp,at=Math.min(sp.end,Date.now()),sec=Math.round((at-sp.start)/1000);b.sp=null;
+  if(sp.kind==='break'){fbSave();showNotify('BREAK OVER');return;}
+  b.ask=true;fbSave();
+  if(sec<60)return;   // started and stopped at once: counted in the block, too short for the log
+  const t=fbDoing(b),stepId=b.nid||b.gid,name=t?t.name:b.goal;
+  if(stepId){if(!timers[stepId])timers[stepId]={done:0,running:false,sec:sprintDur*60,total:sprintDur*60};timers[stepId].done++;}
+  history.push({type:'sprint',name,date:fmtDate(new Date(at)),stepId,duration:sec});saveAll();awardXP(10,'SPRINT');
+  if(sec>=PIN_MIN_STOPWATCH)earnPin('yellow','sprint',name,'focus:'+sp.id);
+  showNotify('Sprint done ✓');renderGoalContent();
+}
+function fbReport(done){const b=fbActive();if(!b)return;b.ask=false;b.rest=true;if(done)fbTaskDone();else fbSave();}
+function fbTaskDone(){
+  const b=fbActive(),t=b&&fbDoing(b);if(!t)return;
+  t.s='done';fbForm=null;
+  const next=b.tasks.find(x=>x.s==='todo');if(next)next.s='doing';
+  else{if(b.sp)fbEndSprint();b.ask=false;b.stage='end';}
+  fbSave();
+}
+function fbReopen(id){const b=fbActive(),t=b&&b.tasks.find(x=>x.id===id);if(!t)return;t.s=fbDoing(b)?'todo':'doing';b.stage='work';fbSave();}
+function fbOpenForm(kind,id){fbForm=fbForm&&fbForm.kind===kind&&fbForm.id===id?null:{kind,id};fbNote='';fbRender();const i=document.querySelector('#focus-block .fb-form .inp');if(i)i.focus();}
+// Switching costs one honest note, so coming back is easy
+function fbSwitch(){
+  const b=fbActive(),t=b&&fbDoing(b),to=b&&b.tasks.find(x=>x.id===fbForm.id);if(!t||!to)return;
+  const where=document.getElementById('fb-where').value.trim(),next=document.getElementById('fb-next').value.trim();
+  if(!where||!next){showNotify('WRITE BOTH, ONE LINE EACH');return;}
+  t.where=where;t.next=next;delete t.small;t.s='todo';to.s='doing';b.switches=(b.switches||0)+1;fbForm=null;fbSave();
+}
+async function fbSmaller(){
+  const b=fbActive(),t=b&&fbDoing(b);if(!t)return;
+  const why=document.getElementById('fb-why').value.trim();
+  fbBusy='smaller';fbNote='';fbRender();
+  let step='',note='';
+  try{step=(await fbAsk({kind:'smaller',goal:b.goal,task:t.name,trying:fbAction(t),why})).step;}
+  catch(e){note=e.message+'. Write your own: what could you do in under 10 minutes?';}
+  fbBusy='';fbNote=note;
+  const now=focusLog[b.id],same=now&&now.tasks.find(x=>x.id===t.id);
+  if(step&&same){same.small=step;fbForm=null;fbSave();}else fbRender();
+}
+function fbSmallerSelf(){const b=fbActive(),t=b&&fbDoing(b),v=document.getElementById('fb-why').value.trim();if(!t||!v)return;t.small=v;fbForm=null;fbNote='';fbSave();}
+function fbNormalStep(){const b=fbActive(),t=b&&fbDoing(b);if(!t)return;delete t.small;fbSave();}
+function fbPark(){
+  const b=fbActive(),i=document.getElementById('fb-park'),v=i.value.trim();if(!b||!v)return;
+  b.park.push({id:uid(),text:v});i.value='';i.blur();fbSave();const t=fbDoing(b);showNotify('PARKED'+(t?' · BACK TO: '+t.name.slice(0,28):''));
+}
+function fbParked(bid,id,to){
+  const b=focusLog[bid],p=b&&b.park.find(x=>x.id===id);if(!p)return;
+  if(to==='goal'){const g=goals.find(x=>x.id===b.gid);if(!g)return;g.children.push({id:uid(),name:p.text,done:false,collapsed:false,inFocus:false,startDate:'',deadline:'',children:[]});saveAll();renderGoalTabs();renderGoalContent();showNotify('ADDED TO '+g.name.slice(0,28));}
+  p.to=to;fbSave();
+}
+
+// ── end of the block ──
+function fbWrap(){const b=fbActive();if(!b)return;if(b.sp)fbEndSprint();b.ask=false;b.stage='end';fbForm=null;fbSave();}
+function fbResume(){const b=fbActive();if(!b)return;b.stage='work';fbSave();}
+function fbRef(field,v){const b=fbActive();if(!b)return;b.ref[field]=v;LSS('lt2_focus',focusLog);}
+function fbStepDone(id){toggleDone(id);fbRender();}
+function fbDiscard(){const b=fbActive();if(!b)return;b.end=Date.now();b.skip=true;fbSave();}
+function fbFinish(){const b=fbActive();if(!b)return;b.end=Date.now();fbSave();showNotify('BLOCK SAVED ✓');fbPatterns(b.id);}
+async function fbPatterns(id){
+  const ended=fbEnded(),since=ended.slice(ended.map(b=>!!b.pattern).lastIndexOf(true)+1),told=since.filter(b=>['expected','happened','switched'].some(k=>(b.ref[k]||'').trim()));
+  if(told.length<FB_PATTERN_EVERY)return;
+  try{
+    const a=await fbAsk({kind:'patterns',blocks:told.slice(-8).map(b=>({goal:b.goal,planned:b.plan,started:b.started,tasks:b.tasks.length,done:b.tasks.filter(t=>t.s==='done').length,parked:b.park.length,expected:b.ref.expected,happened:b.ref.happened,switched:b.ref.switched}))});
+    if(focusLog[id]){focusLog[id].pattern=a;fbSave();}
+  }catch(e){}   // tried again after the next block
+}
+
+// ── views ──
+const fbClock=sp=>{const s=Math.max(0,Math.ceil((sp.end-Date.now())/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+function fbParkRow(b,p){
+  const g=goals.find(x=>x.id===b.gid);
+  return`<div class="fb-row"><span>${esc(p.text)}</span>${g?`<button class="btn btn-xs" onclick="fbParked('${b.id}','${p.id}','goal')">Add to ${esc(g.name.length>18?g.name.slice(0,17)+'…':g.name)}</button>`:''}<button class="btn btn-ghost btn-xs" onclick="fbParked('${b.id}','${p.id}','gone')" aria-label="Remove from parking: ${esc(p.text)}">✕</button></div>`;
+}
+function fbIdleView(){
+  const ended=fbEnded(),last=ended[ended.length-1],week=ended.filter(b=>b.date>=weekStartOf(TODAY)).reduce((t,b)=>t+b.started,0);
+  const left=last?last.tasks.filter(t=>t.s!=='done'):[],next=last?((last.ref.next||'').trim()||(left[0]?left[0].name:'')):'';
+  const parked=ended.slice(-10).flatMap(b=>b.park.filter(p=>!p.to).map(p=>fbParkRow(b,p)));
+  return(last&&last.pattern?`<div class="rv-quote" style="margin:0 0 12px"><div class="rv-sub">From your last few blocks</div><div class="rv-text">${esc(last.pattern.pattern)}</div><div class="rv-text" style="margin-top:6px"><b>Try next:</b> ${esc(last.pattern.change)}</div></div>`:'')
+    +`<div class="rv-text">One goal, small steps, one thing at a time.${week?` ${plural(week,'sprint')} started this week.`:''}</div>`
+    +(next?`<div class="fb-row" style="margin-top:8px"><span><span class="rv-sub">Next from last time</span><br>${esc(next)}</span><button class="btn btn-xs" onclick="fbContinue('${last.id}')">Continue</button></div>`:'')
+    +`<button class="btn btn-purple fb-wide" onclick="fbStart()">Start a focus block</button>`
+    +(parked.length?`<details class="fb-more"><summary>Parked ideas (${parked.length})</summary>${parked.join('')}</details>`:'');
+}
+function fbDraftView(){
+  const d=fbDraft,g=goals.find(x=>x.id===d.gid);
+  if(fbBusy==='plan')return`<div class="ai-spinner"></div><div class="rv-sub" style="text-align:center" role="status">Splitting it into small steps…</div>`;
+  if(d.step==='goal'){
+    const picks=fbSuggestions(g);
+    return`<label class="fb-q" for="fb-goal">What is the one goal for this block?</label><div class="rv-sub" style="margin-bottom:8px">Name something you can finish. The coach will help with the wording.</div>
+      <input class="inp" id="fb-goal" value="${esc(d.goal)}" placeholder="e.g. three driving schools compared" oninput="fbSet('goal',this.value)" onkeydown="if(event.key==='Enter')fbGoalNext()">
+      ${picks.length?`<div class="rv-sub" style="margin-top:12px">Or take a step from ${esc(g.name)}</div><div class="fb-picks">${picks.map(n=>`<button class="fb-pick" onclick="fbPick('${n.id}')">${esc(n.name)}</button>`).join('')}</div>`:''}
+      <div class="rv-acts" style="margin-top:14px"><button class="btn btn-purple" onclick="fbGoalNext()">Next</button><button class="btn btn-ghost" onclick="fbCancel()">Cancel</button></div>`;
+  }
+  if(d.step==='time'){
+    const s=fbSprints(d.minutes);
+    return`<div class="rv-sub">${esc(d.goal)}</div><div class="fb-q" style="margin-top:6px">How much time do you have?</div>
+      <div class="rv-chips">${FB_TIMES.map(m=>`<button class="dur-btn${d.minutes===m?' on':''}" aria-pressed="${d.minutes===m}" onclick="fbSet('minutes',${m});fbRender()">${m} min</button>`).join('')}</div>
+      <div class="rv-sub" style="margin-top:8px">${s.n===1?'One sprint of '+s.len+' minutes.'+(s.len===10?' On a hard day, that counts.':''):s.n+' sprints of '+s.len+' minutes with '+FB_BREAK+' minute breaks.'}</div>
+      <div class="rv-acts" style="margin-top:14px">${d.tasks.length?`<button class="btn btn-purple" onclick="fbPlanSelf()">Use the steps I have</button><button class="btn" onclick="fbPlan()">Plan again</button>`:`<button class="btn btn-purple" onclick="fbPlan()">Break it down</button><button class="btn" onclick="fbPlanSelf()">I'll write the steps</button>`}<button class="btn btn-ghost" onclick="fbBack('goal')">Back</button></div>`;
+  }
+  const f=fbFit(d),rows=d.tasks.map((t,i)=>`<div class="fb-task">
+      <div class="fb-row"><b>${i+1}</b><input class="inp" aria-label="Step ${i+1}" value="${esc(t.name)}" placeholder="Verb first, e.g. List three schools" oninput="fbTaskSet('${t.id}','name',this.value)"></div>
+      <div class="fb-row"><b></b><input class="inp" aria-label="First action of step ${i+1}" value="${esc(t.first)}" placeholder="First physical action, one you can picture" oninput="fbTaskSet('${t.id}','first',this.value)"></div>
+      <div class="fb-row"><b></b><select class="inp" aria-label="Minutes for step ${i+1}" onchange="fbTaskSet('${t.id}','min',this.value)">${[...new Set([5,10,15,20,25,t.min])].filter(m=>m<=f.len||m===t.min).sort((a,b)=>a-b).map(m=>`<option value="${m}"${m===t.min?' selected':''}>${m} min</option>`).join('')}</select><button class="btn btn-ghost btn-xs" onclick="fbTaskLater('${t.id}')">Not now</button></div>
+    </div>`).join('');
+  return`${fbNote?`<div class="fb-note" role="status">${esc(fbNote)}</div>`:''}
+    <label class="fb-q" for="fb-result">Finished means</label><input class="inp" id="fb-result" value="${esc(d.result||d.goal)}" oninput="fbSet('result',this.value)">
+    ${rows}${d.tasks.length<FB_MAX_TASKS?`<button class="btn btn-ghost btn-xs" onclick="fbTaskAdd()">+ Add a step</button>`:''}
+    ${d.park.length?`<div class="rv-sub" style="margin-top:8px">Not in this block: ${d.park.map(p=>esc(p.text)).join(' · ')}</div>`:''}
+    <div class="${f.over.length?'fb-note':'rv-sub'}" style="margin-top:10px">${f.work} min of work, ${plural(f.n,'sprint')} of ${f.len} min. ${f.over.length?`That is ${f.work-f.room} min too much. Shorten a step or leave the end for later.`:'It fits.'}</div>
+    <div class="rv-acts" style="margin-top:14px">${f.over.length?`<button class="btn btn-purple" onclick="fbCut()">Leave ${f.over.length===1?'the last step':'the last '+f.over.length+' steps'} for later</button><button class="btn" onclick="fbConfirm()">Start anyway</button>`:`<button class="btn btn-purple" onclick="fbConfirm()">Looks right, begin</button>`}<button class="btn btn-ghost" onclick="fbBack('time')">Back</button></div>`;
+}
+function fbBoard(b){
+  const col=(label,s)=>{const items=b.tasks.filter(t=>t.s===s);return`<div class="fb-col"><div class="rv-sub"><b>${label}</b></div>${items.map(t=>`<div class="fb-card ${s}"><div>${s==='done'?'✓ ':''}${esc(t.name)}</div>${s==='todo'&&t.where?`<div class="rv-sub">Left at: ${esc(t.where)}</div>`:''}${s==='todo'&&!b.ask&&b.stage==='work'?`<button class="btn btn-ghost btn-xs" onclick="fbOpenForm('switch','${t.id}')">Switch to this</button>`:''}${s==='done'?`<button class="btn btn-ghost btn-xs" onclick="fbReopen('${t.id}')">Reopen</button>`:''}</div>`).join('')||'<div class="rv-sub">–</div>'}</div>`;};
+  return`<div class="fb-board">${col('To do','todo')}${col('Doing','doing')}${col('Done','done')}</div>`;
+}
+function fbFormView(b,t){
+  if(!fbForm)return'';
+  if(fbForm.kind==='switch'){
+    const to=b.tasks.find(x=>x.id===fbForm.id);if(!to||to.s!=='todo')return'';
+    return`<div class="fb-form"><div class="rv-text">Before you switch, leave yourself a note on <b>${esc(t.name)}</b>.</div>
+      <div class="ai-field"><label for="fb-where">Where are you now?</label><input class="inp" id="fb-where" data-keep></div><div class="ai-field"><label for="fb-next">What comes next on it?</label><input class="inp" id="fb-next" data-keep></div>
+      <div class="rv-acts"><button class="btn btn-xs" onclick="fbSwitch()">Save and switch</button><button class="btn btn-purple btn-xs" onclick="fbForm=null;fbRender()">Stay on this one</button></div></div>`;
+  }
+  if(fbBusy==='smaller')return`<div class="fb-form" role="status"><div class="rv-sub">Finding a smaller step…</div></div>`;
+  return`<div class="fb-form">${fbNote?`<div class="fb-note" role="status">${esc(fbNote)}</div>`:''}<div class="ai-field"><label for="fb-why">${fbNote?'Your smaller step':'What is in the way? (optional)'}</label><input class="inp" id="fb-why" data-keep></div>
+    <div class="rv-acts">${fbNote?`<button class="btn btn-purple btn-xs" onclick="fbSmallerSelf()">Use this step</button><button class="btn btn-xs" onclick="fbSmaller()">Ask again</button>`:`<button class="btn btn-purple btn-xs" onclick="fbSmaller()">Give me a smaller step</button>`}<button class="btn btn-ghost btn-xs" onclick="fbForm=null;fbNote='';fbRender()">Close</button></div></div>`;
+}
+function fbWorkView(b){
+  const t=fbDoing(b),onBreak=b.sp&&b.sp.kind==='break',full=b.started>=b.plan;
+  if(!t)return fbEndView(b);
+  let top;
+  if(b.ask)top=`<div class="fb-q">Sprint over. Is this step done?</div><div class="rv-text">${esc(t.name)}</div><div class="rv-acts"><button class="btn btn-purple" onclick="fbReport(true)">Done</button><button class="btn" onclick="fbReport(false)">Not yet</button></div>`;
+  else if(onBreak)top=`<div class="fb-time"><div class="fb-clock" id="fb-clock" role="timer">${fbClock(b.sp)}</div><div class="rv-text">Break. Stand up, look away from the screen.</div></div><div class="rv-acts"><button class="btn" onclick="fbEndSprint()">Skip the rest</button></div>`;
+  else{
+    const min=t.small?10:b.len;
+    const buttons=b.sp?`<button class="btn btn-purple" onclick="fbTaskDone()">Step done</button><button class="btn" onclick="fbOpenForm('stuck')">I'm stuck</button><button class="btn btn-ghost" onclick="fbEndSprint()">Stop sprint</button>`
+      :b.rest?(full?`<button class="btn btn-purple" onclick="fbWrap()">Wrap up</button><button class="btn" onclick="fbStartSprint(${min})">One more sprint</button>`:`<button class="btn btn-purple" onclick="fbStartBreak()">Take a ${FB_BREAK} min break</button><button class="btn" onclick="fbStartSprint(${min})">Start the next sprint</button>`)
+      :`<button class="btn btn-purple" onclick="fbStartSprint(${min})">Start ${min} min</button><button class="btn" onclick="fbOpenForm('stuck')">I'm stuck</button>`;
+    top=`${b.sp?`<div class="fb-time"><div class="fb-clock" id="fb-clock" role="timer">${fbClock(b.sp)}</div></div>`:b.rest&&full?`<div class="rv-text">That was the time you set aside.</div>`:''}
+      <div class="rv-quote" style="margin-top:0"><div class="rv-sub">${t.small?'Smaller step for':'Do this now, for'}: ${esc(t.name)}</div><div class="fb-now">${esc(fbAction(t))}</div>${t.small?`<button class="btn btn-ghost btn-xs" style="padding-left:0" onclick="fbNormalStep()">Back to the original step</button>`:''}</div>
+      <div class="rv-acts">${buttons}</div>${b.sp||b.started?'':'<div class="rv-sub" style="margin-top:8px">The app can\'t ring while your phone is locked, so set a phone timer too.</div>'}`;
+  }
+  return`${top}${b.ask||onBreak?'':fbFormView(b,t)}${fbBoard(b)}
+    <div class="ai-field" style="margin:14px 0 0"><label for="fb-park">Something else on your mind? Park it</label><div class="row"><input class="inp" id="fb-park" data-keep placeholder="One line, then back to the step" onkeydown="if(event.key==='Enter')fbPark()"><button class="btn" onclick="fbPark()">Park</button></div></div>
+    ${b.park.some(p=>!p.to)?`<div class="rv-sub" style="margin-top:8px">Parked: ${b.park.filter(p=>!p.to).map(p=>esc(p.text)).join(' · ')}</div>`:''}
+    <button class="btn btn-ghost btn-xs" style="margin-top:8px;padding-left:0" onclick="fbWrap()">End block</button>`;
+}
+function fbEndView(b){
+  const done=b.tasks.filter(t=>t.s==='done'),n=b.nid&&findNode(b.nid,goals),tick=n&&!(isWholeGoal(n)&&n.children.length);
+  return`<div class="fb-q">What got done</div><div class="rv-text">${done.length?done.map(t=>'✓ '+esc(t.name)).join('<br>'):b.started?'You started, and that counts.':'Nothing ticked yet, and that is fine.'}</div><div class="rv-sub">${plural(b.started,'sprint')} started, ${done.length} of ${plural(b.tasks.length,'step')} done</div>
+    ${tick?`<div class="rv-acts"><button class="btn btn-xs" aria-pressed="${!!n.done}" onclick="fbStepDone('${n.id}')">${n.done?'✓ Marked done in your goal':'Mark "'+esc(n.name)+'" done in your goal'}</button></div>`:''}
+    <div style="margin-top:14px">${FB_QUESTIONS.map(([k,label,hint])=>`<div class="ai-field"><label for="fb-ref-${k}">${label}</label><textarea class="inp" rows="2" id="fb-ref-${k}" placeholder="${hint}" oninput="fbRef('${k}',this.value)">${esc(b.ref[k]||'')}</textarea></div>`).join('')}</div>
+    <div class="rv-acts"><button class="btn btn-purple" onclick="fbFinish()">Finish block</button>${fbDoing(b)?`<button class="btn" onclick="fbResume()">Back to work</button>`:''}${b.started||done.length?'':`<button class="btn btn-ghost" onclick="fbDiscard()">Discard</button>`}</div>`;
+}
+function fbRender(){
+  const el=document.getElementById('focus-block');if(!el)return;
+  const b=fbActive(),a=document.activeElement,focusId=a&&el.contains(a)?a.id:'',at=focusId&&a.selectionStart,kept={};
+  el.querySelectorAll('[data-keep]').forEach(i=>{kept[i.id]=i.value;});
+  const g=b&&goals.find(x=>x.id===b.gid);
+  el.innerHTML=`<div class="card"><div class="card-label"><span style="flex:1">Focus block${g?' · '+esc(g.name):''}</span>${b&&b.started?`<span>Sprint ${b.started}${b.started<=b.plan?' of '+b.plan:''}</span>`:''}</div>
+    ${b?`<div class="fb-goal">${esc(b.goal)}</div>${b.stage==='end'?fbEndView(b):fbWorkView(b)}`:fbDraft?fbDraftView():fbIdleView()}</div>`;
+  Object.keys(kept).forEach(id=>{const i=document.getElementById(id);if(i)i.value=kept[id];});
+  const f=focusId&&document.getElementById(focusId);if(f){f.focus({preventScroll:true});try{f.setSelectionRange(at,at);}catch(e){}}
+  // a new question or action starts at the top of the card: bring it out from under the sticky header
+  const view=b?[b.id,b.stage,!!b.ask,!!b.rest,(b.sp||{}).id,(fbDoing(b)||{}).id].join():fbDraft?'draft '+fbDraft.step+fbBusy:'idle',was=fbShown;fbShown=view;
+  if(!was||was===view||!document.getElementById('tab-goals').classList.contains('active'))return;
+  const now=document.activeElement;if(now&&/^(INPUT|TEXTAREA|SELECT)$/.test(now.tagName))return;
+  const head=document.querySelector('#tab-goals .page-header').getBoundingClientRect().bottom,top=el.getBoundingClientRect().top;
+  if(top<head)window.scrollBy(0,top-head);
+}
+function fbTick(){
+  const b=fbActive();if(!b||!b.sp)return;
+  if(Date.now()>=b.sp.end){fbEndSprint();return;}
+  const c=document.getElementById('fb-clock');if(c)c.textContent=fbClock(b.sp);
+}
+setInterval(fbTick,500);
 
 resetGoalBaseline();
 switchTab('goals');
@@ -3364,7 +3660,7 @@ if(!openReviewLink())autoOpenReview();
     if(!TEST&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))return;
     var S='https://vgurpottnlcixzjmatlz.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZndXJwb3R0bmxjaXh6am1hdGx6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyMDc2MTMsImV4cCI6MjA5NDc4MzYxM30.60bgWxj79Md4eNZYrfnYEQgUNjQr4SJEK27QcTsoRr0',TN='life_tracker_data',U='default';
     if(TEST&&TEST.S)S=TEST.S;
-    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews'];
+    var KEYS=['lt2_goals','lt2_goal_tags','lt2_goal_tag_groups','lt2_goal_sort','lt2_goal_filter','lt2_habits','lt2_timers','lt2_history','lt2_woops','lt2_dur','lt2_wheel_pin','lt2_hlog','lt2_xp','lt2_wheel_table','bp_state','bp_log','bp_sit','lt2_pins','bp_menu','bp_swaps','lt2_reviews','lt2_focus'];
     var SPLIT={lt2_goals:1,lt2_hlog:1,lt2_history:1,lt2_pins:1};            // stored one row per record
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
     var DEBOUNCE={lt2_goals:1500,lt2_history:1500,lt2_hlog:800,lt2_habits:800,lt2_reviews:1000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
@@ -3419,6 +3715,9 @@ if(!openReviewLink())autoOpenReview();
       if(k==='lt2_reviews'&&v&&typeof v==='object'&&!Array.isArray(v)){   // one row per review; never tombstoned, reviews are only ever added or edited
         Object.keys(v).forEach(function(r){if(/^[dw]:/.test(r))o['lt2_reviews#'+r]=v[r];});return o;
       }
+      if(k==='lt2_focus'&&v&&typeof v==='object'&&!Array.isArray(v)){     // one row per focus block, never tombstoned either
+        Object.keys(v).forEach(function(b){if(v[b]&&v[b].id===b)o['lt2_focus#'+b]=v[b];});return o;
+      }
       o[k]=v;return o;
     }
     function mergeKey(lk,items){
@@ -3435,9 +3734,9 @@ if(!openReviewLink())autoOpenReview();
         if(order){var pos={};order.forEach(function(id,n){pos[id]=n;});var rank=function(g){return pos[g.id]!==undefined?pos[g.id]:1e9;};arr=arr.map(function(g,n){return{g:g,n:n};}).sort(function(a,b){return rank(a.g)-rank(b.g)||a.n-b.n;}).map(function(x){return x.g;});}
         return arr;
       }
-      if(lk==='lt2_reviews'){
+      if(lk==='lt2_reviews'||lk==='lt2_focus'){
         var rv=cur&&typeof cur==='object'&&!Array.isArray(cur)?cur:{};
-        items.forEach(function(it){if(!it.tomb)rv[it.rk.slice('lt2_reviews#'.length)]=it.val;});
+        items.forEach(function(it){if(!it.tomb)rv[it.rk.slice(lk.length+1)]=it.val;});
         return rv;
       }
       if(lk==='lt2_hlog'){
@@ -3528,7 +3827,7 @@ if(!openReviewLink())autoOpenReview();
       history=LS('lt2_history')||[];
       woops=LS('lt2_woops')||[];
       pins=LS('lt2_pins')||[];
-      reviews=loadReviews();
+      reviews=loadReviews();focusLog=loadFocus();
       if(typeof resetGoalBaseline==='function')resetGoalBaseline();
       sprintDur=LS('lt2_dur')||5;
       wheelActivePin=LS('lt2_wheel_pin')||'yellow';
@@ -3541,6 +3840,7 @@ if(!openReviewLink())autoOpenReview();
         if(typeof fwRenderList==='function')fwRenderList();
         if(typeof renderXPBar==='function')renderXPBar();
         if(typeof renderGoalTabs==='function')renderGoalTabs();
+        fbRender();
         if(typeof renderGoalContent==='function')renderGoalContent();
         if(typeof renderHabits==='function')renderHabits();
         if(typeof renderHeatmap==='function')renderHeatmap();
@@ -3646,8 +3946,8 @@ if(!openReviewLink())autoOpenReview();
 
     // ── boot ──
     try{hashes=JSON.parse(lget(HKEY)||'{}')||{};wm=lget(WKEY)||'';}catch(e){hashes={};wm='';}
-    // A page from before reviews existed stores review rows wrongly but still marks them as synced: fetch any that are missing here again
-    (function(){var have=toRows('lt2_reviews',lget('lt2_reviews')||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)==='lt2_reviews'&&!(rk in have)){delete hashes[rk];wm='';}});})();
+    // A page from before reviews or focus blocks existed stores their rows wrongly but still marks them as synced: fetch any that are missing here again
+    ['lt2_reviews','lt2_focus'].forEach(function(k){var have=toRows(k,lget(k)||'{}')||{};Object.keys(hashes).forEach(function(rk){if(ownerOf(rk)===k&&!(rk in have)){delete hashes[rk];wm='';}});});
     KEYS.forEach(function(k){lastRaw[k]=lget(k);});           // values already on this device count as "seen"; rows are diffed by content hash
     window.addEventListener('load',function(){pull(true);schedulePoll();});
     if(TEST&&TEST.bootNow)pull(true);
