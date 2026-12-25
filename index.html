@@ -435,6 +435,8 @@ textarea.inp{resize:none;line-height:1.6}
 .fb-row>b{flex:none;width:14px;color:var(--text2)}
 .fb-row select.inp{width:auto;padding:7px 10px}
 .fb-task{padding:8px 0;border-bottom:1px solid var(--border)}
+.fb-task textarea,#fb-result{field-sizing:content;line-height:1.4}
+#focus-block .rv-acts .btn{white-space:normal;text-align:left}
 .fb-picks{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .fb-pick{all:unset;box-sizing:border-box;cursor:pointer;font-size:14px;line-height:1.4;padding:11px 14px;min-height:44px;border-radius:var(--radius-sm);border:1.5px solid var(--border2);overflow-wrap:anywhere}
 .fb-pick:hover,.fb-pick:focus-visible{border-color:var(--accent);color:var(--accent-d)}
@@ -3244,12 +3246,12 @@ function fbDraftView(){
       <div class="rv-acts" style="margin-top:14px">${d.tasks.length?`<button class="btn btn-purple" onclick="fbPlanSelf()">Use the steps I have</button><button class="btn" onclick="fbPlan()">Plan again</button>`:`<button class="btn btn-purple" onclick="fbPlan()">Break it down</button><button class="btn" onclick="fbPlanSelf()">I'll write the steps</button>`}<button class="btn btn-ghost" onclick="fbBack('goal')">Back</button></div>`;
   }
   const f=fbFit(d),rows=d.tasks.map((t,i)=>`<div class="fb-task">
-      <div class="fb-row"><b>${i+1}</b><input class="inp" aria-label="Step ${i+1}" value="${esc(t.name)}" placeholder="Verb first, e.g. List three schools" oninput="fbTaskSet('${t.id}','name',this.value)"></div>
-      <div class="fb-row"><b></b><input class="inp" aria-label="First action of step ${i+1}" value="${esc(t.first)}" placeholder="First physical action, one you can picture" oninput="fbTaskSet('${t.id}','first',this.value)"></div>
+      <div class="fb-row"><b>${i+1}</b><textarea class="inp" rows="1" aria-label="Step ${i+1}" placeholder="Verb first, e.g. List three schools" oninput="fbTaskSet('${t.id}','name',this.value)">${esc(t.name)}</textarea></div>
+      <div class="fb-row"><b></b><textarea class="inp" rows="1" aria-label="First action of step ${i+1}" placeholder="First physical action" oninput="fbTaskSet('${t.id}','first',this.value)">${esc(t.first)}</textarea></div>
       <div class="fb-row"><b></b><select class="inp" aria-label="Minutes for step ${i+1}" onchange="fbTaskSet('${t.id}','min',this.value)">${[...new Set([5,10,15,20,25,t.min])].filter(m=>m<=f.len||m===t.min).sort((a,b)=>a-b).map(m=>`<option value="${m}"${m===t.min?' selected':''}>${m} min</option>`).join('')}</select><button class="btn btn-ghost btn-xs" onclick="fbTaskLater('${t.id}')">Not now</button></div>
     </div>`).join('');
   return`${fbNote?`<div class="fb-note" role="status">${esc(fbNote)}</div>`:''}
-    <label class="fb-q" for="fb-result">Finished means</label><input class="inp" id="fb-result" value="${esc(d.result||d.goal)}" oninput="fbSet('result',this.value)">
+    <label class="fb-q" for="fb-result">Finished means</label><textarea class="inp" rows="1" id="fb-result" oninput="fbSet('result',this.value)">${esc(d.result||d.goal)}</textarea>
     ${rows}${d.tasks.length<FB_MAX_TASKS?`<button class="btn btn-ghost btn-xs" onclick="fbTaskAdd()">+ Add a step</button>`:''}
     ${d.park.length?`<div class="rv-sub" style="margin-top:8px">Not in this block: ${d.park.map(p=>esc(p.text)).join(' · ')}</div>`:''}
     <div class="${f.over.length?'fb-note':'rv-sub'}" style="margin-top:10px">${f.work} min of work, ${plural(f.n,'sprint')} of ${f.len} min. ${f.over.length?`That is ${f.work-f.room} min too much. Shorten a step or leave the end for later.`:'It fits.'}</div>
