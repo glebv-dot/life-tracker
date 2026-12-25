@@ -3667,7 +3667,7 @@ if(!openReviewLink())autoOpenReview();
     var LEGACY=['lt2_goals','lt2_hlog','lt2_history'];            // old whole-blob rows (read once as a fallback, never written)
     var DEBOUNCE={lt2_goals:1500,lt2_history:1500,lt2_hlog:800,lt2_habits:800,lt2_reviews:1000,lt2_pins:3000,lt2_timers:15000,bp_sit:15000};
     var DEFAULT_DEBOUNCE=2500,TOMB='x',HKEY='lt_sync_hashes',WKEY='lt_sync_wm',VKEY='lt_sync_ver',PULL_GAP=2000,POLL=5000,POLL_IDLE=15000,IDLE_AFTER=600000;
-    var pending={},lastRaw={},hashes={},wm='',askedSecret=false,lastPull=0,pulling=false,hashSaveT=null;
+    var pending={},lastRaw={},hashes={},wm='',declinedSecret=false,accessChecked=false,CHECK_KEY='sync_check',resyncT=null,lastPull=0,pulling=false,hashSaveT=null;
     var queued={},seen={},otherTab={},sending=0,sent=0,lastTouch=Date.now(),failures=0;
     var _set=Storage.prototype.setItem;
     function lget(k){try{return localStorage.getItem(k);}catch(e){return null;}}
@@ -3764,20 +3764,36 @@ if(!openReviewLink())autoOpenReview();
       return h;
     }
     function doFetch(url,opts){return (TEST&&TEST.fetch?TEST.fetch:fetch)(url,opts);}
+    // One prompt at a time: uploads refused with an older password only need the one entered since
+    function askSecret(used){
+      if((lget('lt_sync_secret')||'')!==used)return true;
+      if(declinedSecret)return false;
+      var s=prompt((used?'That sync password did not work. ':'Sync is locked. ')+'Enter your sync password to enable cross-device sync (Cancel = keep data on this device only):');
+      s=s&&s.trim();if(!s){declinedSecret=true;return false;}
+      lraw('lt_sync_secret',s);return true;
+    }
+    // A locked database reads as empty, so after unlocking, pull before uploading:
+    // otherwise a new device would send its default values over the stored ones
+    function resync(){
+      clearTimeout(resyncT);
+      resyncT=setTimeout(function(){if(pulling||sending||userBusy())resync();else pull(true);},300);
+    }
     function upsert(batch,keepalive){
       var body=batch.map(function(b){return{user_id:U,data_key:b.rk,data_value:b.val};});
-      var json=JSON.stringify(body);
+      var json=JSON.stringify(body),used=lget('lt_sync_secret')||'';
       sending++;sent++;
       return doFetch(S+'/rest/v1/'+TN+'?on_conflict=user_id,data_key',{method:'POST',headers:hdr(),keepalive:!!keepalive&&json.length<60000,body:json})
         .then(function(r){
           if(r.ok){batch.forEach(function(b){hashes[b.rk]=b.h;});saveHashes();return true;}
-          if((r.status===401||r.status===403)&&!askedSecret){
-            askedSecret=true;
-            var s=prompt('Sync is locked. Enter your sync password to enable cross-device sync (Cancel = keep data on this device only):');
-            if(s){lraw('lt_sync_secret',s);askedSecret=false;return upsert(batch,keepalive);}
-          }
+          if((r.status===401||r.status===403)&&askSecret(used))resync();
           return false;
         }).catch(function(){return false;}).then(function(ok){sending--;return ok;});
+    }
+    // Reads of stored data always return at least one row, so none means locked or
+    // brand new. A harmless write tells which, and asks for the password if needed.
+    function checkAccess(){
+      if(accessChecked||declinedSecret)return Promise.resolve(!declinedSecret);
+      return upsert([{rk:CHECK_KEY,val:true,h:rowHash(true)}]).then(function(ok){accessChecked=ok;return ok;});
     }
     function flushKey(k,keepalive){
       clearTimeout(pending[k]);delete pending[k];delete queued[k];
@@ -3882,6 +3898,7 @@ if(!openReviewLink())autoOpenReview();
         expanded.push(r);
       });
       expanded.forEach(function(r){
+        if(r.data_key===CHECK_KEY)return;
         var rk=r.data_key,lk=ownerOf(rk),tomb=isTomb(r.data_value),h=tomb?TOMB:rowHash(r.data_value);
         if(hashes[rk]===h)return;
         if(dirty(lk,rk))return;                               // unsent local edits win; they upload on the next flush. Other records still apply
@@ -3913,7 +3930,8 @@ if(!openReviewLink())autoOpenReview();
           if(!Array.isArray(rows))return;
           if(sent!==sentBefore)return;                        // something was uploaded meanwhile, so this answer may be out of date
           if(userBusy())return;                               // don't swap data under an active edit; retry on next trigger
-          var changed=rows.length?applyRows(rows,full):false;
+          if(!rows.length)return checkAccess().then(function(ok){if(ok)return flushAll();});
+          var changed=applyRows(rows,full);
           if(changed)hydrateApp();
           return flushAll();                                  // push anything local-only (first run, offline edits)
         }).catch(function(){pulling=false;});
